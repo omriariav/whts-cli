@@ -33,8 +33,10 @@ func inspect(ctx context.Context, db *sql.DB, tables []table) (schema, error) {
 	s := schema{}
 	for _, t := range tables {
 		// Exclude views and virtual tables before inspecting or counting.
+		// SQLite folds ASCII only. Its upper() keeps Unicode lookalikes
+		// distinct from whitelisted identifiers.
 		rows, err := db.QueryContext(ctx, `
-			SELECT c.name FROM pragma_table_list AS t
+			SELECT upper(c.name) FROM pragma_table_list AS t
 			JOIN pragma_table_info(t.name, t.schema) AS c
 			WHERE t.schema = ? AND t.type = ? AND t.name = ? COLLATE NOCASE`,
 			"main", "table", t.name)
@@ -48,7 +50,7 @@ func inspect(ctx context.Context, db *sql.DB, tables []table) (schema, error) {
 				_ = rows.Close()
 				return nil, err
 			}
-			cols[strings.ToUpper(name)] = true
+			cols[name] = true
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err

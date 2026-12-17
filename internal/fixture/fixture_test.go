@@ -151,32 +151,33 @@ func TestLIDModes(t *testing.T) {
 func TestMediaOnDisk(t *testing.T) {
 	f := Build(t, Standard())
 	root := f.MediaRoot()
-	kind := func(rel string) os.FileMode {
+	// kind returns the file type bits of a path (0 for a regular file) and whether it exists.
+	kind := func(rel string) (os.FileMode, bool) {
 		st, err := os.Lstat(filepath.Join(root, rel))
 		if err != nil {
-			return 1 << 31 // sentinel for missing
+			return 0, false
 		}
-		return st.Mode().Type() | st.Mode().Perm()&0
+		return st.Mode().Type(), true
 	}
-	if kind("Media/alice-9c4/photo-one.jpg") != 0 {
+	if m, ok := kind("Media/alice-9c4/photo-one.jpg"); !ok || m != 0 {
 		t.Fatal("present media is not a regular file")
 	}
-	if kind("Media/alice-9c4/photo-pending.jpg") != 1<<31 {
+	if _, ok := kind("Media/alice-9c4/photo-pending.jpg"); ok {
 		t.Fatal("pending media exists on disk")
 	}
-	if kind("Media/mallory-3b/link-out.jpg")&os.ModeSymlink == 0 {
+	if m, ok := kind("Media/mallory-3b/link-out.jpg"); !ok || m&os.ModeSymlink == 0 {
 		t.Fatal("symlink missing")
 	}
 	if target, _ := os.Readlink(filepath.Join(root, "Media/mallory-3b/link-out.jpg")); target != f.OutsideFile() {
 		t.Fatal("symlink does not leave the folder")
 	}
-	if !kind("Media/mallory-3b/folder.jpg").IsDir() {
+	if m, ok := kind("Media/mallory-3b/folder.jpg"); !ok || !m.IsDir() {
 		t.Fatal("directory missing")
 	}
-	if kind("Media/mallory-3b/pipe.jpg")&os.ModeNamedPipe == 0 {
+	if m, ok := kind("Media/mallory-3b/pipe.jpg"); !ok || m&os.ModeNamedPipe == 0 {
 		t.Fatal("fifo missing")
 	}
-	if kind("Media/mallory-3b/dots..ok.jpg") != 0 {
+	if m, ok := kind("Media/mallory-3b/dots..ok.jpg"); !ok || m != 0 {
 		t.Fatal("dotted name is not a regular file")
 	}
 	// Hostile paths are stored as written, but nothing is created for them.

@@ -84,7 +84,7 @@ func RecordErr(root string) (Tree, error) {
 }
 
 func hashFile(path string) (string, error) {
-	f, err := os.Open(path) // read-only
+	f, err := os.Open(path) // #nosec G304 -- read-only; path comes from walking the root the caller chose
 	if err != nil {
 		return "", err
 	}

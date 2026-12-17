@@ -86,9 +86,9 @@ func BuildIn(t testing.TB, parent string, spec Spec) *Fixture {
 func newFolder(t testing.TB, root string, spec Spec) *Fixture {
 	t.Helper()
 	f := &Fixture{Dir: filepath.Join(root, "source"), OutsideDir: filepath.Join(root, "outside"), Spec: spec}
-	must(t, os.MkdirAll(f.Dir, 0o755)) // also creates root
-	must(t, os.MkdirAll(f.OutsideDir, 0o755))
-	must(t, os.WriteFile(f.OutsideFile(), []byte(OutsideSecret), 0o644))
+	must(t, os.MkdirAll(f.Dir, 0o700)) // also creates root
+	must(t, os.MkdirAll(f.OutsideDir, 0o700))
+	must(t, os.WriteFile(f.OutsideFile(), []byte(OutsideSecret), 0o600))
 	return f
 }
 
@@ -282,6 +282,7 @@ func (w *writer) insert(t testing.TB, table string, r row) {
 			args = append(args, v)
 		}
 	}
+	// #nosec G201 -- table and column names come from the fixed schema in schema.go; every value is a bound parameter
 	q := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", table, strings.Join(names, ","), strings.Join(marks, ","))
 	st, ok := w.stmt[q]
 	if !ok {
@@ -339,7 +340,7 @@ func (f *Fixture) writeLID(t testing.TB) {
 	case LIDNone:
 		return
 	case LIDMalformed:
-		must(t, os.WriteFile(path, []byte(strings.Repeat("this is not a database, just invented junk\n", 200)), 0o644))
+		must(t, os.WriteFile(path, []byte(strings.Repeat("this is not a database, just invented junk\n", 200)), 0o600))
 		return
 	}
 	db := openDB(t, path, false)
@@ -389,7 +390,7 @@ func (f *Fixture) writeMedia(t testing.TB) {
 				continue
 			}
 			target := filepath.Join(f.MediaRoot(), filepath.FromSlash(*m.Media.Path))
-			must(t, os.MkdirAll(filepath.Dir(target), 0o755))
+			must(t, os.MkdirAll(filepath.Dir(target), 0o700))
 			switch m.Media.File {
 			case FileMissing:
 			case FileRegular:
@@ -397,9 +398,9 @@ func (f *Fixture) writeMedia(t testing.TB) {
 				if content == nil {
 					content = []byte("invented media bytes for " + filepath.Base(target))
 				}
-				must(t, os.WriteFile(target, content, 0o644))
+				must(t, os.WriteFile(target, content, 0o600))
 			case FileDir:
-				must(t, os.MkdirAll(target, 0o755))
+				must(t, os.MkdirAll(target, 0o700))
 			case FileFIFO:
 				must(t, mkfifo(target))
 			case FileSymlinkOut:
@@ -429,10 +430,10 @@ func fileSize(t testing.TB, path string) int64 {
 
 func copyFile(t testing.TB, src, dst string) {
 	t.Helper()
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- test helper; the caller names both paths
 	must(t, err)
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- test helper; the caller names both paths
 	must(t, err)
 	_, err = io.Copy(out, in)
 	must(t, err)

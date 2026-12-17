@@ -39,7 +39,7 @@ func OpenLiveIn(t testing.TB, parent string, spec Spec) *Live {
 	w := openWriter(t, f.MainPath(), spec)
 	w.outside = f.OutsideFile()
 	w.populate(t)
-	t.Cleanup(func() { w.db.Close() })
+	t.Cleanup(func() { _ = w.db.Close() })
 	f.writeLID(t)
 	f.writeMedia(t)
 	l := &Live{Fixture: f, w: w}

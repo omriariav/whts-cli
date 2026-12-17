@@ -18,6 +18,7 @@ var (
 // Store is valid only during With. Reads are sequential: finish one stream
 // before starting another on the same snapshot.
 type Store struct {
+	dir    string
 	db     *sql.DB
 	schema schema
 	phones map[string]string
@@ -43,7 +44,7 @@ func With(ctx context.Context, dir string, fn func(*Store) error) error {
 		if err != nil {
 			return err
 		}
-		return fn(&Store{db: db, schema: sc, phones: phones, shared: shared})
+		return fn(&Store{dir: dir, db: db, schema: sc, phones: phones, shared: shared})
 	})
 }
 

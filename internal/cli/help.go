@@ -34,7 +34,7 @@ func printMainHelp(w io.Writer) error {
 	b.WriteString("  help          Show help for a command\n\n")
 	b.WriteString(globalHelp)
 	b.WriteString("\nOutput fields and exit codes: docs/output.md\n")
-	b.WriteString("whts never sends anything, never changes WhatsApp files and makes no network calls.\n")
+	b.WriteString("whts never sends anything, never changes WhatsApp files and has no network code of its own.\n")
 	b.WriteString(Disclaimer + "\n")
 	return writeAll(w, b.String())
 }

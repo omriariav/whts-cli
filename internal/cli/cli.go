@@ -89,12 +89,16 @@ func finish(ctx context.Context, f output.Format, err error, stderr io.Writer) i
 }
 
 // resolve picks the error to report for a classified error tree, and
-// whether the cleanup notice must follow it. A cancelled context means the
-// run was interrupted by a signal.
+// whether the cleanup notice must follow it. Once the context is cancelled
+// (a signal arrived), any failure is reported as interrupted: a read that
+// fails because its query was cancelled is not an internal error.
 func resolve(ctx context.Context, c output.Classified) (*output.Error, bool) {
 	e, cleanupNotice := c.Report()
-	if ctx.Err() != nil && errors.Is(c.Err(), context.Canceled) {
-		e = output.Wrap(c.Err(), output.CodeInterrupted, "interrupted")
+	if ctx.Err() != nil {
+		e = output.Wrap(errors.Join(ctx.Err(), c.Err()), output.CodeInterrupted, "interrupted")
+		// Interrupted replaces even a lone cleanup failure, which must then
+		// still be reported: a private copy may remain.
+		cleanupNotice = c.Cleanup != nil
 	}
 	return e, cleanupNotice
 }

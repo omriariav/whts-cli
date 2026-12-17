@@ -172,8 +172,8 @@ For an incoming message in a direct chat the sender is the chat itself: its `pho
 | Field | Type | Notes |
 |---|---|---|
 | `kind` | string | `image`, `video`, `audio`, `document`, `gif`, `sticker`, `other`. From the message type; for a type `whts` does not know, from the MIME type. |
-| `status` | string | `available`: a regular file inside the media root at the stored path. `pending`: no path is stored, or the file is smaller than the recorded size (not downloaded yet). `missing`: a path is stored but no file is there. `refused`: the stored path is absolute, leaves the media root, or is not a regular file. |
-| `file_name` | string or null | Base name of the stored path. Never a path. |
+| `status` | string | `available`: a regular file inside the media root at the stored path. `pending`: no path is stored, or the file is smaller than the recorded size (not downloaded yet). `missing`: a path is stored but no file is there. `refused`: the stored path is absolute, leaves the media root, contains a backslash, or is not a regular file. |
+| `file_name` | string or null | Base name of the stored path. Never a path. `null` when the name contains a control character. |
 | `mime_type` | string or null | When the store holds a MIME-shaped value. |
 | `size_bytes` | integer or null | Size recorded in the store. |
 | `title` | string or null | Document title, when stored. For an image, video or gif the stored caption goes to the message `text` and `title` is `null`, unless the message has both a text and a caption. |
@@ -181,7 +181,7 @@ For an incoming message in a direct chat the sender is the chat itself: its `pho
 The path of a media file is deliberately not part of the record. Use `export-media` to
 get copies in a directory you choose.
 
-### Export result (`export-media`) — *provisional until export-media lands*
+### Export result (`export-media`)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -195,16 +195,35 @@ The argument is a message `id` (a bare decimal number) or a chat selector (anyth
 else, as for `messages`). A chat gives one result per attachment in range, in time
 order. An unknown message or chat exits 6 (`not_found`). A message without an
 attachment, or a chat or range without any, is a success with zero results.
+`--since`, `--until` and `--days` select a chat's messages; with a message id they are
+a usage error (exit 2).
 
 `--out` is used if it exists. If it does not, only its last component is created (mode
-0700), and only when its parent exists. A missing parent, a target that is not a
-directory, or a target that is the WhatsApp folder or inside it is refused with
-`invalid_argument` (exit 2); the path is not printed.
+0700), and only when its parent exists. These are refused with `invalid_argument`
+(exit 2), before anything is created and without printing the path:
+
+- a missing parent, or a target that is not a directory;
+- the `--db-dir` folder, WhatsApp's two folders under your home
+  (`Library/Group Containers/group.net.whatsapp.WhatsApp.shared` and
+  `Library/Containers/net.whatsapp.WhatsApp`), or anything inside them, however it is
+  reached (symbolic links, `..`, another letter case);
+- a target whose parent folders cannot be checked (for example, one without read
+  permission);
+- a file system that cannot rename a file without replacing an existing one (some
+  FAT-family and network volumes): there `export-media` could not guarantee that it
+  never overwrites.
+
+The file name is the base name of the stored path with control characters, `/`, `\`
+and `:` removed and leading dots and spaces trimmed; a name that starts with `-` gets a
+`_` in front, and an empty one becomes `attachment`. Each file is written under a
+temporary name and then renamed, so an interrupted run never leaves a partial file
+under the final name.
 
 `export-media` never overwrites an existing file. When the target name is taken by a
-file with different content, it picks a new name. An attachment that is `pending`,
-`missing` or `refused` is reported with that status and the run continues (exit 0). A
-read or write error while copying stops the run (`io`, exit 1).
+file with different content, it adds a number: `photo (2).jpg`. An attachment that is
+`pending`, `missing` or `refused` is reported with that status and the run continues
+(exit 0). A read error, or an error writing to `--out` (permission, a full disk),
+stops the run (`io`, exit 1).
 
 ### Doctor (`doctor`)
 

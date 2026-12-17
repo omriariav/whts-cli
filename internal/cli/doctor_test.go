@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -100,6 +101,31 @@ func TestDoctorBadLIDIsNotAnError(t *testing.T) {
 		if code != 0 || errb != "" || env.Result == nil || env.Result.LID == "ok" {
 			t.Errorf("lid mode %d: exit %d stderr %q result %+v", mode, code, errb, env.Result)
 		}
+	}
+}
+
+// A ChatStorage.sqlite that is not a SQLite database at all is a format
+// the tool does not recognise: exit 4.
+func TestDoctorNotADatabase(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, fixture.MainName), []byte("invented, not a database\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, env, _, errb := doctor(t, dir)
+	if code != 4 || !strings.Contains(errb, `"code":"schema_unrecognised"`) {
+		t.Errorf("exit %d stderr %q", code, errb)
+	}
+	if env.Result == nil || env.Result.SchemaOK || env.Error == nil {
+		t.Errorf("envelope: %+v", env)
+	}
+}
+
+// Without --db-dir, doctor reads the default folder under the home
+// directory. The test home is empty, so it reports the folder missing.
+func TestDoctorDefaultFolderUnderHome(t *testing.T) {
+	code, _, errb := runCLI(t, "doctor")
+	if code != 3 || !strings.Contains(errb, `"code":"source_missing"`) || strings.Contains(errb, "Group Containers") {
+		t.Errorf("exit %d stderr %q", code, errb)
 	}
 }
 

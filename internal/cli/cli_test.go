@@ -16,7 +16,9 @@ import (
 func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	// --db-dir keeps every test away from the real WhatsApp folder.
+	// Tests pass --db-dir. As a second guard, the default folder resolves
+	// under an empty temporary home, never the real WhatsApp folder.
+	t.Setenv("HOME", t.TempDir())
 	code = Main(context.Background(), args, &out, &errb)
 	return code, out.String(), errb.String()
 }

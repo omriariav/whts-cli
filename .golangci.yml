@@ -1,0 +1,40 @@
+# golangci-lint v2 configuration.
+version: "2"
+
+run:
+  # Lint the test-only command too (internal/cli/teststream.go).
+  build-tags:
+    - whtstest
+
+linters:
+  # The standard set (errcheck, govet, ineffassign, staticcheck, unused) plus:
+  enable:
+    - errorlint # errors are matched with errors.Is/As (wrapped and joined trees)
+    - forbidigo # see below
+    - gosec
+    - misspell
+    - unconvert
+  settings:
+    forbidigo:
+      forbid:
+        # Exit only from main, after deferred cleanup has run.
+        - pattern: ^os\.Exit$
+          msg: return an error; only cmd/whts/main.go calls os.Exit
+        # stdout and stderr are written only through internal/output, so
+        # nothing prints message content or paths by accident.
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: write through internal/output
+        - pattern: ^log\.
+          msg: whts does not log; return an *output.Error
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: cmd/whts/main(_test)?\.go
+        linters: [forbidigo]
+      - path: _test\.go
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofmt

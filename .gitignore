@@ -1,3 +1,6 @@
 # Agent Message Queue
 .agent-mail/
 .amqrc
+
+# Build output
+/bin/

@@ -50,7 +50,7 @@ func TestMainHelpListsCommands(t *testing.T) {
 
 func TestNotImplemented(t *testing.T) {
 	for _, args := range [][]string{
-		{"doctor"}, {"chats"}, {"messages", "12025550100@s.whatsapp.net"}, {"search", "hello"},
+		{"chats"}, {"messages", "12025550100@s.whatsapp.net"}, {"search", "hello"},
 		{"export-media", "12025550100@s.whatsapp.net", "--out", "x"},
 	} {
 		args = append(args, "--db-dir", t.TempDir())

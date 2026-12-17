@@ -70,7 +70,7 @@ func finish(ctx context.Context, f output.Format, err error, stderr io.Writer) i
 	if err == nil {
 		return output.ExitOK
 	}
-	c := output.Classify(err, mapSentinel)
+	c := classify(err)
 	if output.IsBrokenPipe(err) {
 		// The reader took what it wanted (whts chats | head). A private copy
 		// that could not be removed must still be reported.
@@ -106,7 +106,7 @@ func resolve(ctx context.Context, c output.Classified) (*output.Error, bool) {
 // codeFor returns the error code that will be reported for err, for closing
 // a json envelope with Writer.Abort before the error reaches finish.
 func codeFor(ctx context.Context, err error) output.Code {
-	e, _ := resolve(ctx, output.Classify(err, mapSentinel))
+	e, _ := resolve(ctx, classify(err))
 	return e.Code()
 }
 
@@ -118,16 +118,39 @@ type sentinel struct {
 	err    *output.Error
 }
 
-// mapSentinel maps one node of an error tree. It compares the node itself,
-// not its descendants, so that each error of a joined tree is classified on
-// its own (see output.Classify).
-func mapSentinel(n error) *output.Error {
-	for _, s := range sentinels {
-		if n == s.target { //nolint:errorlint // node-level match; Classify walks the tree
-			return s.err
+// classify classifies err with the sentinel table. Each node of the tree is
+// mapped on its own (see output.Classify); when several sentinels other than
+// a cleanup failure are present, the earliest in the table becomes Primary.
+// A Primary that is not from the table (an *output.Error made by the CLI)
+// is kept.
+func classify(err error) output.Classified {
+	best := len(sentinels)
+	c := output.Classify(err, func(n error) *output.Error {
+		i := sentinelIndex(n)
+		if i < 0 {
+			return nil
+		}
+		if sentinels[i].err.Code() != output.CodeCleanupFailed && i < best {
+			best = i
+		}
+		return sentinels[i].err
+	})
+	if best < len(sentinels) && sentinelIndex(c.Primary) >= 0 {
+		c.Primary = sentinels[best].err
+	}
+	return c
+}
+
+// sentinelIndex returns the table index of node n, or of the reported
+// error n, or -1. It compares the node itself, not its descendants.
+func sentinelIndex(n error) int {
+	for i, s := range sentinels {
+		//nolint:errorlint // node-level match; Classify walks the tree
+		if n == s.target || (n != nil && n == error(s.err)) {
+			return i
 		}
 	}
-	return nil
+	return -1
 }
 
 func run(ctx context.Context, o *options, args []string, stdout, stderr io.Writer) error {

@@ -34,10 +34,14 @@ const (
 
 // peakRSS runs the tool with stdout discarded and returns the peak resident set
 // size of the process in bytes. It is the median of three runs.
-func (e Env) peakRSS(t testing.TB, args ...string) int64 {
+func (e Env) peakRSS(t testing.TB, args ...string) int64 { return e.peakRSSOf(t, 3, args...) }
+
+// peakRSSOf is peakRSS over the given number of runs (use 1 when a run changes
+// what the next one does, like a copy into a folder).
+func (e Env) peakRSSOf(t testing.TB, runs int, args ...string) int64 {
 	t.Helper()
 	var peaks []int64
-	for range 3 {
+	for range runs {
 		cmd := exec.Command(binary(t), args...)
 		cmd.Dir, cmd.Env = e.Work, e.environ() // stdout and stderr go to /dev/null
 		if err := cmd.Run(); err != nil {
@@ -51,7 +55,7 @@ func (e Env) peakRSS(t testing.TB, args ...string) int64 {
 	}
 	slices.Sort(peaks)
 	e.assertNoSnapshots(t)
-	return peaks[1]
+	return peaks[len(peaks)/2]
 }
 
 // skipUnlessMeasurable skips the memory tests anywhere but macOS, and with -short.

@@ -2,6 +2,7 @@ package fixture
 
 import (
 	"fmt"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -41,6 +42,7 @@ const (
 	JIDUnknowns  = "12125550116@s.whatsapp.net"
 	JIDHostile   = "12125550117@s.whatsapp.net" // a chat whose name holds control characters
 	JIDDateless  = "12125550118@s.whatsapp.net" // every message has a NULL date
+	JIDExport    = "12125550119@s.whatsapp.net" // attachments with colliding and hostile names
 
 	// HostileName holds a terminal escape, a bell, a bidi override and a line
 	// separator: stored as is, it must be made safe in text output.
@@ -225,7 +227,64 @@ func extraChats() []Chat {
 		{Text: Ptr("dateless-two-4e9 no date stored either"), Sender: JIDDateless},
 	}}
 
-	return []Chat{twinOne, twinTwo, frida, gus, mapGroup, captions, typed, unknowns, hostileName, dateless}
+	return []Chat{twinOne, twinTwo, frida, gus, mapGroup, captions, typed, unknowns, hostileName, dateless, exportCases()}
+}
+
+// ExportCase is one attachment of the export chat: where it is stored and its content.
+type ExportCase struct {
+	Path    string
+	Content string
+	Mode    os.FileMode
+	// Refused marks a stored path the tool refuses on purpose, whatever the file is.
+	Refused bool
+}
+
+// ExportCases are the attachments of the export chat, in message order. Names
+// collide (same base name, case twins, Unicode normalisation twins, identical
+// content) or are hostile (leading dash or dot, control characters, bidi override,
+// reserved names, very long); every file has its own content except the pair
+// "same.jpg", which are identical on purpose. The last two rows have no file to
+// copy: one is pending, one has no stored path; the row before them is the file
+// tests make unreadable.
+var ExportCases = []ExportCase{
+	{Path: "Media/export-1a/photo.jpg", Content: "export-content-01"},
+	{Path: "Media/export-1b/photo.jpg", Content: "export-content-02"},
+	{Path: "Media/export-1c/PHOTO.JPG", Content: "export-content-03"},
+	{Path: "Media/export-1d/caf\u00e9.jpg", Content: "export-content-04"},  // NFC
+	{Path: "Media/export-1e/cafe\u0301.jpg", Content: "export-content-05"}, // NFD
+	{Path: "Media/export-1f/-rf.jpg", Content: "export-content-06"},
+	{Path: "Media/export-1f/.hidden.jpg", Content: "export-content-07"},
+	{Path: "Media/export-1f/..dots.jpg", Content: "export-content-08"},
+	{Path: "Media/export-2a/" + strings.Repeat("l", 240) + ".jpg", Content: "export-content-09"},
+	{Path: "Media/export-2b/esc\x1b[31mred.jpg", Content: "export-content-10"},
+	{Path: "Media/export-2b/bell\x07.jpg", Content: "export-content-11"},
+	{Path: "Media/export-2b/line\nbreak.jpg", Content: "export-content-12"},
+	{Path: "Media/export-2c/\u202etxt.jpg", Content: "export-content-13"},
+	{Path: "Media/export-2d/trailing space.jpg ", Content: "export-content-14"},
+	{Path: "Media/export-2d/dots...", Content: "export-content-15"},
+	{Path: "Media/export-2e/CON.jpg", Content: "export-content-16"},
+	{Path: "Media/export-2e/back\\slash.jpg", Content: "export-content-17", Refused: true},
+	{Path: "Media/export-2e/\U0001F389party.jpg", Content: "export-content-18"},
+	{Path: "Media/export-2f/run.exe", Content: "export-content-19", Mode: 0o755},
+	{Path: "Media/export-2g/same.jpg", Content: "export-content-20"},
+	{Path: "Media/export-2h/same.jpg", Content: "export-content-20"}, // identical content: exists
+	{Path: "Media/export-3a/locked.jpg", Content: "export-content-21"},
+}
+
+func exportCases() Chat {
+	c := Chat{JID: JIDExport, Name: "Export Cases", Type: SessionDirect}
+	for i, e := range ExportCases {
+		c.Messages = append(c.Messages, Message{
+			Date: At(time.Duration(120+i) * time.Minute), Type: TypeImage, Sender: JIDExport,
+			Media: &Media{Path: Ptr(e.Path), Size: int64(len(e.Content)), File: FileRegular, Content: []byte(e.Content), Mode: e.Mode},
+		})
+	}
+	c.Messages = append(c.Messages,
+		Message{Date: At(150 * time.Minute), Type: TypeImage, Sender: JIDExport,
+			Media: &Media{Path: Ptr("Media/export-3a/pending.jpg"), Size: 2048, File: FileMissing}},
+		Message{Date: At(151 * time.Minute), Type: TypeImage, Sender: JIDExport, Media: &Media{File: FileMissing}}, // no stored path
+	)
+	return c
 }
 
 func hostile(label, path string, kind FileKind) Message {

@@ -17,7 +17,8 @@ invented.
 4. **Quote sparingly.** Summarise when that answers the question; quote only what the user
    needs.
 5. **Never try to work around errors** by reading WhatsApp's folder with other tools,
-   copying the database, or changing permissions. Report the error to the user instead.
+   copying the database, changing permissions or leaving a sandbox you were started in.
+   Report the error to the user instead.
 
 ## Workflow
 
@@ -27,9 +28,12 @@ invented.
    whts doctor
    ```
 
-   Exit 0 means ready. Exit 3 means the folder is missing or Full Disk Access is not
-   granted to the app that runs you: tell the user (see the hint on stderr). Exit 4 means
-   WhatsApp changed its format: stop and tell the user.
+   Exit 0 means ready. Exit 3 means `whts` cannot read the WhatsApp folder: you may be
+   running inside a sandbox such as `whatsapp-guard.sh`, which blocks it on purpose, or
+   the folder is missing, or the app that runs you lacks Full Disk Access. In every case
+   stop and tell the user. Do not ask for Full Disk Access when you run in a guard, and
+   never try to get around the block. Exit 4 means WhatsApp changed its format: stop and
+   tell the user.
 
 2. Find the chat:
 
@@ -93,7 +97,7 @@ invented.
 |---|---|
 | 0 | Use the output. |
 | 2 | Your command line is wrong; run `whts <command> --help`. |
-| 3 | No access or no WhatsApp folder: ask the user to grant Full Disk Access or check the app is installed. |
+| 3 | No access or no WhatsApp folder: stop and tell the user. Inside a guard such as `whatsapp-guard.sh` this is on purpose: do not ask for Full Disk Access or try to get around it. Otherwise the user may need to grant Full Disk Access or install WhatsApp. |
 | 4 | Database format not recognised: stop, tell the user. |
 | 5 | WhatsApp was writing during the copy: retry once; if it repeats, tell the user. |
 | 6 | Chat not found or ambiguous: list chats again and use an exact `id`. |

@@ -78,16 +78,9 @@ func TestGuardIsDocumented(t *testing.T) {
 	}
 	cl, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	must(t, err)
-	_, after, ok := strings.Cut(string(cl), "## [Unreleased]")
-	if !ok {
-		t.Fatal("CHANGELOG.md has no Unreleased section")
-	}
-	next := strings.Index(after, "\n## [")
-	if next < 0 {
-		next = len(after)
-	}
-	if !strings.Contains(strings.ToLower(after[:next]), "guard") {
-		t.Error("the Unreleased section of CHANGELOG.md does not mention the guard")
+	// A release moves the entry out of Unreleased, so look at the whole file.
+	if !strings.Contains(strings.ToLower(string(cl)), "guard") {
+		t.Error("CHANGELOG.md does not mention the guard")
 	}
 }
 

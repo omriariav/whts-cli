@@ -297,6 +297,20 @@ func TestErrorJSONShape(t *testing.T) {
 	}
 }
 
+// Inside a sandbox such as the guard, Full Disk Access does not help and
+// would widen access for nothing, so the hint names the sandbox first. It is
+// one line with no paths.
+func TestNoAccessHint(t *testing.T) {
+	h := New(CodeNoAccess, "cannot read the WhatsApp folder").Hint()
+	guard, fda := strings.Index(h, "whatsapp-guard.sh"), strings.Index(h, "Full Disk Access")
+	if guard < 0 || fda < 0 || guard > fda || !strings.Contains(h, "run whts outside it") {
+		t.Errorf("hint %q: want the sandbox first, then Full Disk Access", h)
+	}
+	if strings.ContainsAny(h, "/\n~") {
+		t.Errorf("hint %q has a path or a line break", h)
+	}
+}
+
 func TestNotice(t *testing.T) {
 	var b bytes.Buffer
 	WriteNotice(&b, JSONL, Truncated(50))

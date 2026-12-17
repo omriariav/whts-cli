@@ -178,6 +178,9 @@ type Classified struct {
 	err error
 }
 
+// Err returns the error tree that was classified. Never print it.
+func (c Classified) Err() error { return c.err }
+
 // Report returns the error to print and whether CleanupNotice must follow
 // it. A classified error wins; then an unexpected failure (internal); a
 // cleanup failure on its own is reported as itself.

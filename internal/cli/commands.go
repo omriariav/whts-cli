@@ -13,10 +13,9 @@ var commands = []command{
 		name:    "doctor",
 		summary: "Check the WhatsApp folder, access and schema; print counts only",
 		usage:   "",
-		details: "Prints a report on stdout even when a check fails; the exit code says which.",
-		run: func(ctx context.Context, e *env, o *options, args []string) error {
-			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "doctor"))
-		},
+		details: "Prints a report on stdout even when a check fails; the exit code says which.\n" +
+			"The report holds states and counts only, no content or identifiers.",
+		run: runDoctor,
 	},
 	{
 		name:    "chats",

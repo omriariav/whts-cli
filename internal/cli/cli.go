@@ -80,10 +80,7 @@ func finish(ctx context.Context, f output.Format, err error, stderr io.Writer) i
 		output.WriteError(stderr, f, c.Cleanup)
 		return c.Cleanup.ExitCode()
 	}
-	e, cleanupNotice := c.Report()
-	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		e = output.Wrap(err, output.CodeInterrupted, "interrupted")
-	}
+	e, cleanupNotice := resolve(ctx, c)
 	output.WriteError(stderr, f, e)
 	if cleanupNotice {
 		output.WriteNotice(stderr, f, output.CleanupNotice)
@@ -91,16 +88,31 @@ func finish(ctx context.Context, f output.Format, err error, stderr io.Writer) i
 	return e.ExitCode()
 }
 
+// resolve picks the error to report for a classified error tree, and
+// whether the cleanup notice must follow it. A cancelled context means the
+// run was interrupted by a signal.
+func resolve(ctx context.Context, c output.Classified) (*output.Error, bool) {
+	e, cleanupNotice := c.Report()
+	if ctx.Err() != nil && errors.Is(c.Err(), context.Canceled) {
+		e = output.Wrap(c.Err(), output.CodeInterrupted, "interrupted")
+	}
+	return e, cleanupNotice
+}
+
+// codeFor returns the error code that will be reported for err, for closing
+// a json envelope with Writer.Abort before the error reaches finish.
+func codeFor(ctx context.Context, err error) output.Code {
+	e, _ := resolve(ctx, output.Classify(err, mapSentinel))
+	return e.Code()
+}
+
 // sentinel maps an error value of another package to the error to report.
+// The table is in sentinels.go. Errors that match nothing become "internal"
+// and their text is dropped.
 type sentinel struct {
 	target error
 	err    *output.Error
 }
-
-// sentinels maps the snapshot and store sentinel errors; they are added when
-// those packages land. Errors that match nothing become "internal" and their
-// text is dropped.
-var sentinels []sentinel
 
 // mapSentinel maps one node of an error tree. It compares the node itself,
 // not its descendants, so that each error of a joined tree is classified on

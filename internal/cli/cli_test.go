@@ -53,7 +53,6 @@ func TestMainHelpListsCommands(t *testing.T) {
 func TestNotImplemented(t *testing.T) {
 	for _, args := range [][]string{
 		{"search", "hello"},
-		{"export-media", "12025550100@s.whatsapp.net", "--out", "x"},
 	} {
 		args = append(args, "--db-dir", t.TempDir())
 		code, out, errb := runCLI(t, args...)

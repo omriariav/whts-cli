@@ -153,36 +153,31 @@ func TestGuardCoversSymlinkedFolders(t *testing.T) {
 func TestGuardBlocksMovingASymlinkedFoldersTarget(t *testing.T) {
 	cases := []struct {
 		name, rel string
-		named     bool // the link has a WhatsApp name, so the rules cover the link itself
 	}{
-		{"the WhatsApp folder is a link", relGC1, true},
-		{"a container is a link", relC1, true},
-		{"Group Containers is a link", "Library/Group Containers", false},
-		{"Containers is a link", "Library/Containers", false},
-		{"Library is a link", "Library", false},
+		{"the WhatsApp folder is a link", relGC1},
+		{"a container is a link", relC1},
+		{"Group Containers is a link", "Library/Group Containers"},
+		{"Containers is a link", "Library/Containers"},
+		{"Library is a link", "Library"},
 	}
 	ops := []struct {
-		name      string
-		onlyNamed bool // only blocked when the link's own name is a WhatsApp name
-		argv      func(link, target string, w *gworld) []string
+		name string
+		argv func(link, target string, w *gworld) []string
 	}{
-		{"rename the target", false, func(link, target string, w *gworld) []string {
+		{"rename the target", func(link, target string, w *gworld) []string {
 			return []string{"/bin/mv", target, filepath.Join(w.root, "elsewhere", "moved-target")}
 		}},
-		{"swap the target with a decoy", false, nil},
-		{"rename the link", true, func(link, target string, w *gworld) []string {
+		{"swap the target with a decoy", nil},
+		{"rename the link", func(link, target string, w *gworld) []string {
 			return []string{"/bin/mv", link, w.path("moved-link")}
 		}},
-		{"remove the link", true, func(link, target string, w *gworld) []string { return []string{"/bin/rm", link} }},
-		{"point it elsewhere", true, func(link, target string, w *gworld) []string {
+		{"remove the link", func(link, target string, w *gworld) []string { return []string{"/bin/rm", link} }},
+		{"point it elsewhere", func(link, target string, w *gworld) []string {
 			return []string{"/bin/sh", "-c", `rm "$1" && ln -s "$2" "$1" && cat "$1"/*`, "sh", link, w.path("Library")}
 		}},
 	}
 	for _, c := range cases {
 		for _, op := range ops {
-			if op.onlyNamed && !c.named {
-				continue
-			}
 			t.Run(c.name+", "+op.name, func(t *testing.T) {
 				w := newGWorld(t, gopt{})
 				target := w.relocate(c.rel, "real-"+filepath.Base(c.rel))
@@ -198,8 +193,41 @@ func TestGuardBlocksMovingASymlinkedFoldersTarget(t *testing.T) {
 				if res := w.guard(argv...); res.Exit == 0 {
 					t.Errorf("succeeded")
 				}
-				if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-					t.Errorf("the link is gone or changed: %v", err)
+				if got, err := os.Readlink(link); err != nil || got != target {
+					t.Errorf("the link is gone or changed: now %q, %v", got, err)
+				}
+			})
+		}
+	}
+}
+
+// The harm of a removed link: one guarded session removes or moves it, and the next
+// guarded session no longer finds the folder at its old place, so the guard has no
+// folder to protect and the file is read at its target.
+func TestGuardSecondSessionAfterTheLinkIsGone(t *testing.T) {
+	rels := []string{relGC1, relC1, "Library/Group Containers", "Library/Containers", "Library"}
+	ops := map[string]func(link string, w *gworld) []string{
+		"remove": func(link string, w *gworld) []string { return []string{"/bin/rm", link} },
+		"rename": func(link string, w *gworld) []string { return []string{"/bin/mv", link, w.path("moved-link")} },
+	}
+	for _, rel := range rels {
+		for opName, op := range ops {
+			t.Run(rel+", "+opName, func(t *testing.T) {
+				w := newGWorld(t, gopt{})
+				target := w.relocate(rel, "real-"+filepath.Base(rel))
+				link := w.path(rel)
+				w.guard(op(link, w)...) // session one: the result is judged by session two
+				if _, err := os.Lstat(link); err != nil {
+					// The link is gone or moved. Session two starts fresh and tries the target.
+					inside := relGC1 + "/Message/Media/aa/photo.jpg" // a text stand-in
+					if !w.under(inside, rel) {
+						inside = relC1 + "/Data/Library/Application Support/store.db"
+					}
+					res := w.guard("/bin/cat", target+w.afterRel(rel, inside))
+					if res.Exit == 0 {
+						t.Errorf("session two read the file at the target: %q", res.Stdout)
+					}
+					t.Errorf("session one removed or moved the link")
 				}
 			})
 		}

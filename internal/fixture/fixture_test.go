@@ -38,7 +38,7 @@ func TestStandardBuilds(t *testing.T) {
 	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE"); got != want {
 		t.Fatalf("messages = %d, want %d", got, want)
 	}
-	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE WHERE ZMESSAGEDATE IS NULL"); got != 1 {
+	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE WHERE ZMESSAGEDATE IS NULL"); got != 3 { // one in the first chat, two in the dateless chat
 		t.Fatalf("NULL dates = %d", got)
 	}
 	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE WHERE ZTEXT IS NULL"); got < 2 {

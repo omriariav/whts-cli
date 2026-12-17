@@ -39,6 +39,12 @@ const (
 	JIDCaptions  = "12125550114@s.whatsapp.net"
 	JIDTypedText = "12125550115@s.whatsapp.net"
 	JIDUnknowns  = "12125550116@s.whatsapp.net"
+	JIDHostile   = "12125550117@s.whatsapp.net" // a chat whose name holds control characters
+	JIDDateless  = "12125550118@s.whatsapp.net" // every message has a NULL date
+
+	// HostileName holds a terminal escape, a bell, a bidi override and a line
+	// separator: stored as is, it must be made safe in text output.
+	HostileName = "Esc \x1b[31mred\x1b[0m \x07bell \u202eoverride \u2028sep"
 )
 
 // LargeJID is the id of the single chat Large builds.
@@ -210,7 +216,16 @@ func extraChats() []Chat {
 			Media: &Media{Path: Ptr("Media/unknown-5d/pending.bin"), VCard: "video/mp4", Size: 2048, File: FileMissing}},
 	}}
 
-	return []Chat{twinOne, twinTwo, frida, gus, mapGroup, captions, typed, unknowns}
+	hostileName := Chat{JID: JIDHostile, Name: HostileName, Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("hostile-name-chat-6c5 a chat with a hostile name"), Date: at(17), Sender: JIDHostile},
+	}}
+	// No dated message: its last message time is null, and it sorts last in chats.
+	dateless := Chat{JID: JIDDateless, Name: "Dateless Chat", Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("dateless-one-0b8 no date stored"), Sender: JIDDateless},
+		{Text: Ptr("dateless-two-4e9 no date stored either"), Sender: JIDDateless},
+	}}
+
+	return []Chat{twinOne, twinTwo, frida, gus, mapGroup, captions, typed, unknowns, hostileName, dateless}
 }
 
 func hostile(label, path string, kind FileKind) Message {

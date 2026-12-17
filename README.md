@@ -40,6 +40,12 @@ agent host) needs **Full Disk Access**:
 This is a broad permission: the app can then read every protected folder, not only
 WhatsApp's. Grant it only to an app you trust, and turn it off when you no longer need it.
 
+**It covers everything that runs in that app, including AI agents.** An agent you start in
+a terminal with Full Disk Access can read your WhatsApp database directly, even without
+`whts`. That `whts` is read-only protects your chats from changes, not from being read. If
+you don't want this for every agent, give the permission only to a separate terminal app
+and run `whts` there.
+
 Then check the setup. `doctor` prints states and counts only, never content:
 
 ```sh

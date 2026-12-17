@@ -226,3 +226,66 @@ func TestMissingRequired(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCaptions(t *testing.T) {
+	spec := fixture.Spec{Chats: []fixture.Chat{{JID: fixture.JIDAlice}}}
+	for _, kind := range []int{fixture.TypeImage, fixture.TypeVideo, 11, fixture.TypeDocument} {
+		for _, text := range []*string{nil, fixture.Ptr("body")} {
+			c := &spec.Chats[0]
+			c.Messages = append(c.Messages, fixture.Message{Type: kind, Text: text, Media: &fixture.Media{Title: "title"}})
+		}
+	}
+	readFixture(t, spec, func(s *Store) {
+		ms := messages(t, s, fixture.JIDAlice, MessageFilter{}, false)
+		for i, m := range ms {
+			if m.Attachment == nil {
+				t.Fatal("missing attachment")
+			}
+			switch {
+			case i%2 == 1:
+				if !value(m.Text, "body") || !value(m.Attachment.Title, "title") {
+					t.Fatal("lost one of two fields")
+				}
+			case m.Type == "document":
+				if m.Text != nil || !value(m.Attachment.Title, "title") {
+					t.Fatal("document title lost")
+				}
+			default:
+				if !value(m.Text, "title") || m.Attachment.Title != nil {
+					t.Fatalf("missing %s caption", m.Type)
+				}
+			}
+		}
+	})
+}
+
+func TestJIDShape(t *testing.T) {
+	for _, text := range []string{"lunch@bot", "alice@status", "user@lid", "123-abc@g.us", "12:3x@lid", "123@example.org", "status@broadcast and more"} {
+		if jidOnly(text) {
+			t.Errorf("suppressed typed text %q", text)
+		}
+	}
+	for _, text := range []string{"status@broadcast", "12125550101-1600000000:7@g.us", "123:4@lid, 567@bot", "1@status"} {
+		if !jidOnly(text) {
+			t.Errorf("missed residue %q", text)
+		}
+	}
+}
+
+func TestMIMEFallback(t *testing.T) {
+	spec := fixture.Spec{Chats: []fixture.Chat{{JID: fixture.JIDAlice}}}
+	for _, mime := range []string{"IMAGE/JPEG", "video/mp4", "audio/ogg", "application/pdf", "junk"} {
+		c := &spec.Chats[0]
+		c.Messages = append(c.Messages, fixture.Message{Type: fixture.TypeUnknown, Text: fixture.Ptr("body"), Media: &fixture.Media{VCard: mime}})
+	}
+	for _, sc := range []fixture.Spec{spec, spec.WithoutColumn(fixture.TMessage, "ZMESSAGETYPE")} {
+		readFixture(t, sc, func(s *Store) {
+			ms := messages(t, s, fixture.JIDAlice, MessageFilter{}, false)
+			for i, kind := range []string{"image", "video", "audio", "document", "other"} {
+				if ms[i].Attachment == nil || ms[i].Attachment.Kind != kind {
+					t.Errorf("wrong fallback for %s", kind)
+				}
+			}
+		})
+	}
+}

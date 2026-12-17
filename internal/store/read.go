@@ -21,6 +21,7 @@ type Store struct {
 	db     *sql.DB
 	schema schema
 	phones map[string]string
+	shared map[string]bool
 }
 
 // With opens a private snapshot and validates the required schema before fn.
@@ -38,7 +39,11 @@ func With(ctx context.Context, dir string, fn func(*Store) error) error {
 		if err != nil {
 			return err
 		}
-		return fn(&Store{db: db, schema: sc, phones: phones})
+		shared, err := sharedIDs(ctx, db)
+		if err != nil {
+			return err
+		}
+		return fn(&Store{db: db, schema: sc, phones: phones, shared: shared})
 	})
 }
 

@@ -9,19 +9,105 @@ structured output, for you or for an AI agent.
 > "WhatsApp" is a trademark of its owner and is used here only to say which app's
 > local files the tool reads.
 
-**Status: in development.** There is no release yet and the commands are not
-implemented. The planned scope is in [BRIEF.md](BRIEF.md).
+```text
+$ whts chats --max 2 --format text
+2026-11-30 18:04  direct     42      Alex Example  12025550100@s.whatsapp.net
+2026-11-29 07:15  group      1280    Book Club  120363000000000001@g.us
+```
 
-## Principles
+All names, numbers and messages on this page are invented.
 
-- **Read-only.** It never sends a message, marks anything as read or changes a
-  WhatsApp file. It works on a private temporary copy of the database.
-- **Local only.** No network access, no telemetry and no unofficial WhatsApp client
-  libraries.
-- **Quiet logs.** Logs and errors never contain message text, names or phone numbers.
+## Install
 
-The database format is undocumented. What this project knows about it was observed and
-may change with any WhatsApp update.
+You need macOS, WhatsApp Desktop and Go 1.26 or newer.
+
+```sh
+go install github.com/omriariav/whts-cli/cmd/whts@latest
+whts --version
+```
+
+If your shell cannot find `whts`, add `$(go env GOPATH)/bin` to your `PATH`.
+
+## Give it access
+
+macOS protects WhatsApp's folder, so the app that runs `whts` (your terminal, editor or
+agent host) needs **Full Disk Access**:
+
+1. Open System Settings > Privacy & Security > Full Disk Access.
+2. Turn it on for that app.
+3. Quit and reopen the app.
+
+This is a broad permission: the app can then read every protected folder, not only
+WhatsApp's. Grant it only to an app you trust, and turn it off when you no longer need it.
+
+Then check the setup. `doctor` prints states and counts only, never content:
+
+```sh
+whts doctor --format text
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `whts doctor` | Checks access and the database format, and counts chats and messages. |
+| `whts chats` | Lists chats, newest first. |
+| `whts messages <chat>` | Prints one chat, oldest message first. |
+| `whts search <query>` | Finds messages by their text, newest first. |
+| `whts export-media <chat or message id> --out DIR` | Copies attachments into a folder you choose. |
+
+```sh
+whts chats --kind group --max 10 --format text
+whts messages 12025550100@s.whatsapp.net --days 7
+whts messages 12025550100@s.whatsapp.net --since 2026-11-01 --until 2026-12-01 --format jsonl
+whts search "dinner" --chat 12025550100@s.whatsapp.net
+whts export-media 12025550100@s.whatsapp.net --days 7 --out ~/Desktop/alex-media
+```
+
+- `<chat>` is an `id` printed by `whts chats`.
+- Output is JSON by default. `--format jsonl` prints one record per line, and
+  `--format text` is for reading.
+- Search ignores case for A–Z only. Hebrew works as typed; accented and other non-Latin
+  letters must match exactly.
+- `export-media` never overwrites a file. It does not work on drives that cannot
+  guarantee that, such as exFAT USB sticks.
+
+Fields, exit codes and errors are documented in [docs/output.md](docs/output.md). For AI
+agents, see [docs/agents.md](docs/agents.md).
+
+## What "read-only" means here
+
+- `whts` never sends a message, never marks anything as read and never changes a file in
+  WhatsApp's folders.
+- It does not open WhatsApp's database in place. It copies the database files to a private
+  temporary folder, reads the copy and deletes it before it exits, also after Ctrl-C. If a
+  copy is left behind, for example after `kill -9`, a later run removes it.
+- It has no network code of its own and no telemetry, and it uses no unofficial WhatsApp
+  client library.
+- Errors never contain message text, names, phone numbers or paths. Your data goes only to
+  the command's output.
+
+## Limits
+
+- What `whts` prints is yours to protect. Output piped to a file, another program or an AI
+  service goes wherever that takes it.
+- While it runs, a copy of your database exists on your disk, readable only by your user.
+- It sees only what WhatsApp Desktop has stored on this Mac. Media that was never
+  downloaded is listed as `pending`.
+- The database format is undocumented. What this project knows about it was observed, and a
+  WhatsApp update can change it. `whts` then stops with exit code 4, and `whts doctor`
+  shows what is missing.
+
+## Development
+
+```sh
+make build   # builds bin/whts
+make test
+make lint    # needs golangci-lint
+```
+
+Tests use generated databases with invented data. Never put real chats, names or numbers
+in an issue, test or commit; `whts doctor` output is safe to share.
 
 ## License
 

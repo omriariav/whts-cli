@@ -15,6 +15,10 @@ prints JSON. This page is the short version. The full guide for agents is
 `${CLAUDE_PLUGIN_ROOT}/docs/agents.md`, and the output fields, errors and exit codes
 are in `${CLAUDE_PLUGIN_ROOT}/docs/output.md`. Read them when you need more.
 
+Outside Claude Code, a name starting with a dollar sign above may not be filled in. If a
+path still starts with one, the `docs` folder is two folders above this file. If the
+request line still shows one, the user's request is their message.
+
 ## Steps
 
 1. Run `whts doctor`.

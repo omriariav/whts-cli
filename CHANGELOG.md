@@ -18,6 +18,12 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
   `whts doctor`, `chats`, `messages` and `search`, and not `export-media`. The guard
   script ships with it, but its path changes with each plugin version:
   [docs/guard.md](docs/guard.md) says to copy it.
+- `skills/whts/agents/openai.yaml` keeps the skill user-started in Codex, which does
+  not read `disable-model-invocation`. When the plugin's path and the user's request
+  are not filled in, as outside Claude Code, the skill says where `docs/` is and what
+  the request is.
+- The omri-marketplace repository carries a copy of the plugin, made from each
+  release; this repository stays the source.
 - The README and [docs/agents.md](docs/agents.md) say that what an agent reads goes to
   the AI provider, stays in the session transcript, and can be stored by plugins or
   hooks that record tool output.

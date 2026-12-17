@@ -123,6 +123,9 @@ Install it from a Claude Code session (Claude Code 2.1.275 or later):
 /plugin install whts --marketplace omriariav/omri-marketplace
 ```
 
+The omri-marketplace repository carries a copy of the plugin, made from each release of
+this repository. This repository stays the source.
+
 To try it without installing, start Claude Code with
 `claude --plugin-dir /path/to/whts-cli`. If another command is already called
 `/whts`, use the full name `/whts:whts`.

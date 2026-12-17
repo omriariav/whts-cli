@@ -156,4 +156,46 @@ func TestSkill(t *testing.T) {
 			t.Errorf("SKILL.md does not mention %q", need)
 		}
 	}
+
+	// Outside Claude Code the placeholders may stay as written, so the skill says
+	// where docs/ is and what the request is, without any placeholder Claude Code
+	// would fill in.
+	para := ""
+	for _, p := range strings.Split(body, "\n\n") {
+		if strings.HasPrefix(p, "Outside Claude Code") {
+			para = p
+		}
+	}
+	if !strings.Contains(para, "two folders above this file") || !strings.Contains(para, "the user's request is their message") {
+		t.Errorf("SKILL.md lacks the fallback for unfilled placeholders: %q", para)
+	}
+	if strings.Contains(para, "$") {
+		t.Errorf("the fallback paragraph has a placeholder Claude Code would fill in: %q", para)
+	}
+}
+
+// Codex does not read disable-model-invocation: agents/openai.yaml keeps the
+// skill user-started there.
+func TestCodexPolicy(t *testing.T) {
+	var section string
+	policy := map[string]string{}
+	for _, line := range strings.Split(read(t, "skills/whts/agents/openai.yaml"), "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			t.Fatalf("openai.yaml line %q is not key: value", line)
+		}
+		if !strings.HasPrefix(line, " ") {
+			section = k
+			continue
+		}
+		if section == "policy" {
+			policy[k] = strings.TrimSpace(v)
+		}
+	}
+	if policy["allow_implicit_invocation"] != "false" {
+		t.Errorf("policy.allow_implicit_invocation is %q, want false", policy["allow_implicit_invocation"])
+	}
 }

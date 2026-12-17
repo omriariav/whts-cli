@@ -3,11 +3,12 @@ package store
 import (
 	"database/sql"
 	"errors"
-	"net/url"
+
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/omriariav/whts-cli/internal/fixture"
 	"github.com/omriariav/whts-cli/internal/snapshot"
 )
 
@@ -15,9 +16,8 @@ import (
 // matching. An unrelated object must never become a source of report names.
 func TestSchemaWhitelist(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("TMPDIR", t.TempDir())
-	u := url.URL{Scheme: "file", Path: filepath.Join(dir, snapshot.ChatStorage)}
-	db, err := sql.Open("sqlite", u.String())
+	tempRoot(t)
+	db, err := sql.Open("sqlite", fixture.DSN(filepath.Join(dir, snapshot.ChatStorage), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,21 +55,10 @@ func TestJoinKeys(t *testing.T) {
 }
 
 func TestCallbackErrorPassesThrough(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", t.TempDir())
-	u := url.URL{Scheme: "file", Path: filepath.Join(dir, snapshot.ChatStorage)}
-	db, err := sql.Open("sqlite", u.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	f := fixture.Build(t, fixture.Spec{})
+	tempRoot(t)
 	sentinel := errors.New("output closed")
-	err = withDB(t.Context(), dir, snapshot.ChatStorage, func(*sql.DB) error { return sentinel })
+	err := withDB(t.Context(), f.Dir, snapshot.ChatStorage, func(*sql.DB) error { return sentinel })
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("callback error changed: %v", err)
 	}

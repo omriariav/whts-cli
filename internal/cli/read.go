@@ -23,7 +23,7 @@ func runChats(ctx context.Context, e *env, o *options, _ []string) error {
 func runMessages(ctx context.Context, e *env, o *options, args []string) error {
 	f := store.MessageFilter{Since: o.since, Until: o.until, Max: limit(o)}
 	if o.daysSet {
-		since := time.Now().Add(-time.Duration(o.days) * 24 * time.Hour)
+		since := daysStart(time.Now(), o.days)
 		f.Since = &since
 	}
 	return readList(ctx, e, o, "messages", func(s *store.Store, w *output.Writer) (bool, error) {
@@ -57,6 +57,21 @@ func readList(ctx context.Context, e *env, o *options, command string,
 		output.WriteNotice(e.stderr, e.format, output.Truncated(o.max))
 	}
 	return nil
+}
+
+// maxDays caps --days: about 2,700 years, far before any message. Above it
+// the start stays at the cap, so a huge value means "everything dated".
+const maxDays = 1_000_000
+
+// daysStart returns the start of the last days days before now. It uses
+// calendar arithmetic, not a time.Duration (which overflows above about
+// 106,751 days), and clamps huge values, so the start is never after now.
+// The bound stays set: undated messages never match --days.
+func daysStart(now time.Time, days int64) time.Time {
+	if days > maxDays {
+		days = maxDays
+	}
+	return now.AddDate(0, 0, -int(days))
 }
 
 // limit converts --max for the store, where 0 means no limit.

@@ -2,8 +2,11 @@ package cli
 
 import (
 	"encoding/json"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/omriariav/whts-cli/internal/fixture"
 	"github.com/omriariav/whts-cli/internal/store"
@@ -209,6 +212,52 @@ func TestMessagesHostileMediaPaths(t *testing.T) {
 	}
 	if strings.Contains(out, fixture.OutsideSecret) || strings.Contains(out, fx.OutsideDir) {
 		t.Error("stdout carries data from outside the media root")
+	}
+}
+
+func TestDaysStart(t *testing.T) {
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	if got := daysStart(now, 7); !got.Equal(time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("7 days: %v", got)
+	}
+	prev := now
+	for _, d := range []int64{1, 100000, 106752, 200000, maxDays, maxDays + 1, math.MaxInt64} {
+		got := daysStart(now, d)
+		if !got.Before(now) {
+			t.Errorf("%d days: start %v is not before now", d, got)
+		}
+		if got.After(prev) {
+			t.Errorf("%d days: start %v moved later than for fewer days (%v)", d, got, prev)
+		}
+		prev = got
+	}
+}
+
+// --days must never overflow: a huge value reads every dated message,
+// exactly like a large one, and never none.
+func TestMessagesHugeDays(t *testing.T) {
+	fx := fixture.Build(t, fixture.Standard())
+	count := func(days string) int {
+		code, out, errb := runCLI(t, "messages", fixture.JIDAlice, "--days", days, "--db-dir", fx.Dir)
+		if code != 0 || errb != "" {
+			t.Fatalf("--days %s: exit %d stderr %q", days, code, errb)
+		}
+		return decodeList[store.Message](t, out).Count
+	}
+	_, all, _ := runCLI(t, "messages", fixture.JIDAlice, "--db-dir", fx.Dir)
+	dated := 0
+	for _, m := range decodeList[store.Message](t, all).Items {
+		if m.Time != nil {
+			dated++
+		}
+	}
+	if dated == 0 {
+		t.Fatal("fixture has no dated messages")
+	}
+	for _, d := range []string{"100000", "200000", strconv.FormatInt(math.MaxInt64, 10)} {
+		if n := count(d); n != dated {
+			t.Errorf("--days %s: %d messages, want all %d dated ones", d, n, dated)
+		}
 	}
 }
 

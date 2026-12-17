@@ -315,3 +315,22 @@ func TestSearchLarge(t *testing.T) {
 	}
 	e2e.AssertSame(t, dir, before)
 }
+
+func TestSearchEmbeddedNUL(t *testing.T) {
+	spec := fixture.Spec{Chats: []fixture.Chat{{JID: fixture.JIDAlice, Messages: []fixture.Message{
+		{Text: fixture.Ptr("needle")},
+		{Text: fixture.Ptr("prefix\x00Needle")},
+		{Type: fixture.TypeImage, Media: &fixture.Media{Title: "caption\x00needle"}},
+		{Text: fixture.Ptr("no\x00match")},
+		{Type: fixture.TypeDocument, Media: &fixture.Media{Title: "hidden\x00needle"}},
+	}}}}
+	readFixture(t, spec, func(s *Store) {
+		for _, max := range []int{3, 2, 1} {
+			want := []string{"3", "2", "1"}[:max]
+			got := ids(search(t, s, "needle", SearchFilter{Max: max}, max < 3))
+			if !slices.Equal(got, want) {
+				t.Errorf("max %d: got %v, want %v", max, got, want)
+			}
+		}
+	})
+}

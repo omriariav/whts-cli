@@ -95,13 +95,18 @@ func (s *Store) Search(ctx context.Context, query string, f SearchFilter, emit f
 // searchQuery builds the candidate query: the matching keys sorted in a
 // subquery, then joined to the full rows and their chat.
 func (s *Store) searchQuery(ctx context.Context, query string, f SearchFilter) (string, []any, error) {
-	where := []string{"m.ZTEXT LIKE ? ESCAPE '\\'"}
+	// LIKE stops at an embedded NUL. Pass the full value to the Go
+	// substring check whenever SQLite could miss a match.
+	candidate := func(col string) string {
+		return "(" + col + " LIKE ? ESCAPE '\\' OR instr(" + col + ", char(0)) > 0)"
+	}
+	where := []string{candidate("m.ZTEXT")}
 	pattern := "%" + likeEscape(query) + "%"
 	args := []any{pattern}
 	mediaJoin := ""
 	if s.schema.has("ZWAMESSAGE", "ZMEDIAITEM") && s.schema.has("ZWAMEDIAITEM", "Z_PK") && s.schema.has("ZWAMEDIAITEM", "ZTITLE") {
 		mediaJoin = " LEFT JOIN ZWAMEDIAITEM a ON a.Z_PK = m.ZMEDIAITEM"
-		where[0] = "(" + where[0] + " OR ((m.ZTEXT IS NULL OR m.ZTEXT = '') AND a.ZTITLE LIKE ? ESCAPE '\\'))"
+		where[0] = "(" + where[0] + " OR ((m.ZTEXT IS NULL OR m.ZTEXT = '') AND " + candidate("a.ZTITLE") + "))"
 		args = append(args, pattern)
 	}
 	if f.Chat != "" {

@@ -27,6 +27,9 @@ const (
 	PhoneErin     = "12125550108"
 )
 
+// LargeJID is the id of the single chat Large builds.
+const LargeJID = "12125550199@s.whatsapp.net"
+
 // WALOnlyText is the text of the message that exists only in the -wal file when
 // Spec.WAL is WALUncheckpointed.
 const WALOnlyText = "walonly-marker-4e77 this message lives only in the write-ahead log"
@@ -145,7 +148,7 @@ func hostile(label, path string, kind FileKind) Message {
 // fifty carries a pending media row), generated without any per-message
 // fixtures on disk. Keep n small by default; run the big one outside -short.
 func Large(n int) Spec {
-	const jid = "12125550199@s.whatsapp.net"
+	const jid = LargeJID
 	msgs := make([]Message, n)
 	for i := range msgs {
 		m := Message{

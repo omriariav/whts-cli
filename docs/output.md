@@ -163,8 +163,9 @@ Sender:
 | `phone` | string or null | When known from the JID or through `LID.sqlite`. |
 | `name` | string or null | The first real name of: the group-member contact name, the saved name of a direct chat with that JID, the push name. Each lookup tries the stored id first, then the same person's other identity (phone or `@lid`) through `LID.sqlite`. A "name" that is only a phone number counts as no name. |
 
-For an incoming message in a direct chat the sender is the chat itself: its `id`,
-`phone` and `name`.
+For an incoming message in a direct chat the sender is the chat itself: its `phone` and
+`name`, and its JID as `id`. When two chats share that JID the chat's `id` is
+`pk:<number>`, but `sender.id` stays the JID.
 
 ### Attachment
 

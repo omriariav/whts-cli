@@ -96,6 +96,9 @@ func resolve(ctx context.Context, c output.Classified) (*output.Error, bool) {
 	e, cleanupNotice := c.Report()
 	if ctx.Err() != nil {
 		e = output.Wrap(errors.Join(ctx.Err(), c.Err()), output.CodeInterrupted, "interrupted")
+		// Interrupted replaces even a lone cleanup failure, which must then
+		// still be reported: a private copy may remain.
+		cleanupNotice = c.Cleanup != nil
 	}
 	return e, cleanupNotice
 }

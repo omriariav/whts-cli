@@ -82,7 +82,7 @@ Using `whts` from an AI agent: see [docs/agents.md](docs/agents.md).
   database files into a private temporary folder (mode 0700), reads the copy and deletes
   the copy before it exits, also on Ctrl-C, on SIGTERM and when the terminal closes. If
   a copy is ever left behind (for example after `kill -9`), the next run removes it.
-- It makes no network connections and has no telemetry.
+- It has no network code of its own and no telemetry.
 - Errors and notices on stderr never contain message text, names, phone numbers or
   paths. Message content goes only to stdout.
 

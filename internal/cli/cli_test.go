@@ -297,6 +297,27 @@ func TestFinishAfterCancellationIsInterrupted(t *testing.T) {
 	}
 }
 
+// A signal during cleanup: the only error is the cleanup failure. The run
+// is reported as interrupted and the cleanup notice must still follow.
+func TestFinishInterruptedDuringCleanup(t *testing.T) {
+	withSentinels(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, err := range []error{
+		errTestCleanup,
+		fmt.Errorf("snapshot: %w", errTestCleanup),
+		output.New(output.CodeCleanupFailed, "cannot remove the private copy"),
+	} {
+		var b bytes.Buffer
+		code := finish(ctx, output.JSONL, err, &b)
+		lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+		if code != 130 || len(lines) != 2 || !strings.Contains(lines[0], `"code":"interrupted"`) ||
+			!strings.Contains(lines[1], `"notice":{"code":"cleanup_failed"`) {
+			t.Errorf("%v: exit %d stderr %q", err, code, b.String())
+		}
+	}
+}
+
 func TestFinishJoinedSentinels(t *testing.T) {
 	withSentinels(t)
 	var b bytes.Buffer

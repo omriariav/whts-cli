@@ -233,7 +233,7 @@ func searchSpec() fixture.Spec {
 		// Rows that print no text, whatever is stored.
 		{Text: fixture.Ptr("needle in system"), Date: mins(15), Type: fixture.TypeSystem, Sender: jidNeedleClub},
 		{Text: fixture.Ptr("needle in deleted"), Date: mins(16), Type: fixture.TypeDeleted, Sender: jidNeedleClub},
-		{Text: fixture.Ptr("12125550161@s.whatsapp.net, 12125550162@lid\n99999999999-1700000000@g.us"), Date: mins(17), Sender: jidNeedleClub},
+		{Text: fixture.Ptr("12125550161@s.whatsapp.net, 123456000000002@lid\n123456000000001@g.us"), Date: mins(17), Sender: jidNeedleClub},
 		// A type nobody knows still prints its text, so it is found.
 		{Text: fixture.Ptr("needle unknown type"), Date: mins(18), Type: fixture.TypeUnknown, Sender: jidNeedleClub},
 		// A caption is the text of an image.
@@ -296,7 +296,7 @@ func TestSearchRules(t *testing.T) {
 		{"a backslash is a backslash", `\`, []string{`back\slash`}},
 		{"SQL in the query is data", "'; DROP TABLE ZWAMESSAGE; --", []string{"'; DROP TABLE ZWAMESSAGE; --"}},
 		{"a row of only JIDs prints no text, so it is not found", "@s.whatsapp.net", nil},
-		{"nor by its other parts", "99999999999", nil},
+		{"nor by its other parts", "@g.us", nil},
 		{"the document title is not text", "only in title", nil},
 		{"nor is the file name", "needle-file", nil},
 		{"nor the chat's name", "Needle Club", nil},
@@ -598,7 +598,7 @@ func TestSearchRangeAndMax(t *testing.T) {
 		}
 	})
 	t.Run("bad max", func(t *testing.T) {
-		for _, n := range []string{"0", "-1", "x", "", "1.5", "99999999999999999999"} {
+		for _, n := range []string{"0", "-1", "x", "", "1.5", strings.Repeat("9", 20)} {
 			res := searchRun(t, f, "json", "needle", "--max", n)
 			if res.Exit != 2 || res.Stdout != "" {
 				t.Errorf("--max %q: exit %d, stdout %.80q", n, res.Exit, res.Stdout)

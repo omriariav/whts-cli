@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"testing"
@@ -25,21 +26,26 @@ import (
 	"github.com/omriariav/whts-cli/internal/fixture"
 )
 
-var (
-	largeOnce    sync.Once
-	largeFixture *fixture.Fixture
-)
-
-// sharedLarge builds a large chat once for all tests in the run and returns it.
+// sharedLarge builds a chat of n messages once per test run and returns it; the
+// snapshot and memory tests share these folders.
 func sharedLarge(t testing.TB, n int) *fixture.Fixture {
 	t.Helper()
-	largeOnce.Do(func() {
-		largeFixture = fixture.BuildIn(t, filepath.Join(scratch, "large"), fixture.Large(n))
-	})
-	return largeFixture
+	largeMu.Lock()
+	defer largeMu.Unlock()
+	if f, ok := largeByN[n]; ok {
+		return f
+	}
+	f := fixture.BuildIn(t, filepath.Join(scratch, "large-"+strconv.Itoa(n)), fixture.Large(n))
+	largeByN[n] = f
+	return f
 }
 
-const largeMessages = 30000 // a few MB of JSON: far more than a pipe holds
+var (
+	largeMu  sync.Mutex
+	largeByN = map[int]*fixture.Fixture{}
+)
+
+const largeMessages = 20000 // about 5 MB of JSON: far more than a pipe holds
 
 // proc is a running tool whose stdout the test controls.
 type proc struct {

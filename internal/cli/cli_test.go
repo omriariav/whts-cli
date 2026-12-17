@@ -52,7 +52,7 @@ func TestMainHelpListsCommands(t *testing.T) {
 
 func TestNotImplemented(t *testing.T) {
 	for _, args := range [][]string{
-		{"chats"}, {"messages", "12025550100@s.whatsapp.net"}, {"search", "hello"},
+		{"search", "hello"},
 		{"export-media", "12025550100@s.whatsapp.net", "--out", "x"},
 	} {
 		args = append(args, "--db-dir", t.TempDir())
@@ -107,7 +107,7 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestTextFormatErrors(t *testing.T) {
-	code, _, errb := runCLI(t, "--format", "text", "chats", "--db-dir", t.TempDir())
+	code, _, errb := runCLI(t, "--format", "text", "search", "q", "--db-dir", t.TempDir())
 	if code != 7 || !strings.HasPrefix(errb, "whts: not_implemented: ") {
 		t.Errorf("exit %d stderr %q", code, errb)
 	}
@@ -228,7 +228,8 @@ func TestCountsMustBePositive(t *testing.T) {
 			t.Errorf("%q: exit %d stderr %q", args, code, errb)
 		}
 	}
-	if code, _, _ := runCLI(t, "chats", "--max", "1", "--db-dir", t.TempDir()); code != 7 {
+	// Accepted: the run gets past parsing and fails on the empty folder.
+	if code, _, _ := runCLI(t, "chats", "--max", "1", "--db-dir", t.TempDir()); code != 3 {
 		t.Errorf("--max 1 rejected: exit %d", code)
 	}
 }
@@ -273,6 +274,46 @@ func TestFinishCleanupAfterBrokenPipe(t *testing.T) {
 		if code != 1 || !strings.Contains(b.String(), `"code":"cleanup_failed"`) ||
 			!strings.Contains(b.String(), "next whts run removes it") {
 			t.Errorf("broken pipe + cleanup: exit %d stderr %q", code, b.String())
+		}
+	}
+}
+
+// A read that fails because a signal cancelled its query is interrupted,
+// whatever error the driver returned.
+func TestFinishAfterCancellationIsInterrupted(t *testing.T) {
+	withSentinels(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, err := range []error{
+		errors.New("driver: interrupted"),
+		output.New(output.CodeIO, "cannot read or copy the database"),
+		errors.Join(errors.New("driver: interrupted"), errTestCleanup),
+	} {
+		var b bytes.Buffer
+		code := finish(ctx, output.JSONL, err, &b)
+		if code != 130 || !strings.Contains(b.String(), `"code":"interrupted"`) {
+			t.Errorf("%v: exit %d stderr %q", err, code, b.String())
+		}
+	}
+}
+
+// A signal during cleanup: the only error is the cleanup failure. The run
+// is reported as interrupted and the cleanup notice must still follow.
+func TestFinishInterruptedDuringCleanup(t *testing.T) {
+	withSentinels(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, err := range []error{
+		errTestCleanup,
+		fmt.Errorf("snapshot: %w", errTestCleanup),
+		output.New(output.CodeCleanupFailed, "cannot remove the private copy"),
+	} {
+		var b bytes.Buffer
+		code := finish(ctx, output.JSONL, err, &b)
+		lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+		if code != 130 || len(lines) != 2 || !strings.Contains(lines[0], `"code":"interrupted"`) ||
+			!strings.Contains(lines[1], `"notice":{"code":"cleanup_failed"`) {
+			t.Errorf("%v: exit %d stderr %q", err, code, b.String())
 		}
 	}
 }

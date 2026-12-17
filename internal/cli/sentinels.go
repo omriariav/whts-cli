@@ -15,4 +15,6 @@ var sentinels = []sentinel{
 	{snapshot.ErrIO, output.New(output.CodeIO, "cannot read or copy the database")},
 	{snapshot.ErrCleanup, output.New(output.CodeCleanupFailed, "cannot remove the private copy of the database")},
 	{store.ErrSchema, output.New(output.CodeSchemaUnrecognised, "required tables or columns are missing")},
+	{store.ErrNotFound, output.New(output.CodeNotFound, "no chat matches")},
+	{store.ErrAmbiguous, output.New(output.CodeAmbiguous, "more than one chat matches")},
 }

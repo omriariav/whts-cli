@@ -28,9 +28,7 @@ var commands = []command{
 		details: "Flags:\n" +
 			"  --kind KIND   only chats of KIND: direct, group, channel, broadcast, other\n" +
 			"  --max N       at most N chats, newest first",
-		run: func(ctx context.Context, e *env, o *options, args []string) error {
-			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "chats"))
-		},
+		run: runChats,
 	},
 	{
 		name:    "messages",
@@ -41,11 +39,10 @@ var commands = []command{
 			rangeFlags(fs, o)
 			maxFlag(fs, o)
 		},
-		details: "<chat> is a chat id from whts chats.\n\nFlags:\n" + rangeHelp +
+		details: "<chat> is a chat id from whts chats, the phone JID of a chat stored under\n" +
+			"an @lid id, or pk:<number>.\n\nFlags:\n" + rangeHelp +
 			"  --max N       keep the newest N messages in the range (printed oldest first)",
-		run: func(ctx context.Context, e *env, o *options, args []string) error {
-			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "messages"))
-		},
+		run: runMessages,
 	},
 	{
 		name:    "search",

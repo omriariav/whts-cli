@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,14 @@ func (f *Fixture) MediaRoot() string { return filepath.Join(f.Dir, MediaDir) }
 // Build writes spec into a fresh folder under the test's temp dir.
 func Build(t testing.TB, spec Spec) *Fixture {
 	t.Helper()
-	f := newFolder(t, spec)
+	return BuildIn(t, t.TempDir(), spec)
+}
+
+// BuildIn is Build with the parent directory chosen by the caller. It creates
+// <parent>/source and <parent>/outside and touches nothing else.
+func BuildIn(t testing.TB, parent string, spec Spec) *Fixture {
+	t.Helper()
+	f := newFolder(t, parent, spec)
 
 	scratch := filepath.Join(filepath.Dir(f.Dir), "scratch")
 	must(t, os.MkdirAll(scratch, 0o700))
@@ -75,11 +83,10 @@ func Build(t testing.TB, spec Spec) *Fixture {
 	return f
 }
 
-func newFolder(t testing.TB, spec Spec) *Fixture {
+func newFolder(t testing.TB, root string, spec Spec) *Fixture {
 	t.Helper()
-	root := t.TempDir()
 	f := &Fixture{Dir: filepath.Join(root, "source"), OutsideDir: filepath.Join(root, "outside"), Spec: spec}
-	must(t, os.MkdirAll(f.Dir, 0o755))
+	must(t, os.MkdirAll(f.Dir, 0o755)) // also creates root
 	must(t, os.MkdirAll(f.OutsideDir, 0o755))
 	must(t, os.WriteFile(f.OutsideFile(), []byte(OutsideSecret), 0o644))
 	return f
@@ -107,13 +114,22 @@ type mediaRow struct {
 	m  *Media
 }
 
+// DSN turns a file path into a SQLite URI with the path escaped. Paths contain
+// characters that mean something in a URI: Go names repeated subtests "TestX#01"
+// and t.TempDir() uses that name, so an unescaped "#" cuts the path short.
+// query is an already-encoded query string such as "mode=ro", or empty.
+func DSN(path, query string) string {
+	u := url.URL{Scheme: "file", Path: path, RawQuery: query}
+	return u.String()
+}
+
 func openDB(t testing.TB, path string, wal bool) *sql.DB {
 	t.Helper()
-	dsn := "file:" + path
+	query := ""
 	if wal {
-		dsn += "?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"
+		query = "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"
 	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", DSN(path, query))
 	must(t, err)
 	db.SetMaxOpenConns(1) // one connection: the WAL stays open for as long as we want
 	must(t, db.Ping())

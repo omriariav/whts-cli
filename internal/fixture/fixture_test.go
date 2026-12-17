@@ -11,7 +11,7 @@ import (
 
 func query1[T any](t *testing.T, path, q string, args ...any) T {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&immutable=0")
+	db, err := sql.Open("sqlite", DSN(path, "mode=ro"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestMediaOnDisk(t *testing.T) {
 		t.Fatal("dotted name is not a regular file")
 	}
 	// Hostile paths are stored as written, but nothing is created for them.
-	db, err := sql.Open("sqlite", "file:"+f.MainPath()+"?mode=ro")
+	db, err := sql.Open("sqlite", DSN(f.MainPath(), "mode=ro"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,5 +278,71 @@ func TestLiveRestartWAL(t *testing.T) {
 	}
 	if got := query1[int](t, l.MainPath(), "SELECT count(*) FROM ZWAMESSAGE WHERE ZTEXT LIKE 'live-append-%'"); got < 4 {
 		t.Fatalf("appended rows visible = %d", got)
+	}
+}
+
+// Directory names with characters that mean something in a URI must not move or
+// split the database, and Build must leave nothing outside the folder it was given.
+func TestOddDirectoryNames(t *testing.T) {
+	names := []string{"hash#01", "q?x=1", "100%25 done", "sp ace", "ünï-שלום", "a&b;c", "x#y?z%w"}
+	for _, kind := range []string{"static", "wal", "live"} {
+		for _, name := range names {
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				parent := t.TempDir()
+				root := filepath.Join(parent, name)
+				s := Standard()
+				var f *Fixture
+				switch kind {
+				case "static":
+					f = BuildIn(t, root, s)
+				case "wal":
+					s.WAL = WALUncheckpointed
+					f = BuildIn(t, root, s)
+				case "live":
+					f = OpenLiveIn(t, root, s).Fixture
+				}
+				if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWACHATSESSION"); got != len(s.Chats) {
+					t.Fatalf("chats = %d", got)
+				}
+				entries, err := os.ReadDir(parent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(entries) != 1 || entries[0].Name() != name {
+					t.Fatalf("parent holds %d entries, want only %q: %v", len(entries), name, entries)
+				}
+				var inside []string
+				entries, _ = os.ReadDir(root)
+				for _, e := range entries {
+					inside = append(inside, e.Name())
+				}
+				if strings.Join(inside, ",") != "outside,source" {
+					t.Fatalf("folder holds %v, want outside and source only", inside)
+				}
+				entries, _ = os.ReadDir(f.Dir)
+				for _, e := range entries {
+					switch e.Name() {
+					case MainName, MainName + "-wal", MainName + "-shm", LIDName, MediaDir:
+					default:
+						t.Fatalf("stray file in the source folder: %s", e.Name())
+					}
+				}
+			})
+		}
+	}
+}
+
+// Go names a repeated subtest "TestX#01"; t.TempDir() then contains a "#".
+func TestRepeatedSubtestNamesWork(t *testing.T) {
+	for i := 0; i < 3; i++ {
+		t.Run("same", func(t *testing.T) {
+			if !strings.Contains(t.Name(), "#") && i > 0 {
+				t.Fatalf("expected a # in %q", t.Name())
+			}
+			f := Build(t, Standard())
+			if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWACHATSESSION"); got == 0 {
+				t.Fatal("no chats")
+			}
+		})
 	}
 }

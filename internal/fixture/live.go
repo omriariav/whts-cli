@@ -28,8 +28,14 @@ type WALState struct {
 // the files, so do not assert on the source folder after the test body.
 func OpenLive(t testing.TB, spec Spec) *Live {
 	t.Helper()
+	return OpenLiveIn(t, t.TempDir(), spec)
+}
+
+// OpenLiveIn is OpenLive with the parent directory chosen by the caller.
+func OpenLiveIn(t testing.TB, parent string, spec Spec) *Live {
+	t.Helper()
 	spec.WAL = WALUncheckpointed
-	f := newFolder(t, spec)
+	f := newFolder(t, parent, spec)
 	w := openWriter(t, f.MainPath(), spec)
 	w.outside = f.OutsideFile()
 	w.populate(t)

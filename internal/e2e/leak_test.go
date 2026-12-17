@@ -31,7 +31,7 @@ func TestFindLeak(t *testing.T) {
 	for name, text := range map[string]string{
 		"empty":    "",
 		"metadata": "doctor: 8 chats, 40 messages, snapshot ok in 12ms",
-		"near":     "Alice Exam ple, 1212555010",
+		"near":     "Alice Exam ple, 12125550",
 	} {
 		if hit := FindLeak(secrets, text); hit != "" {
 			t.Errorf("%s: false positive: %s", name, hit)

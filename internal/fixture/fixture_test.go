@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func query1[T any](t *testing.T, path, q string, args ...any) T {
@@ -344,5 +345,20 @@ func TestRepeatedSubtestNamesWork(t *testing.T) {
 				t.Fatal("no chats")
 			}
 		})
+	}
+}
+
+// The full-size run for streaming and memory tests; CI runs it, the quick loop
+// (go test -short) skips it.
+func TestLargeFull(t *testing.T) {
+	if testing.Short() {
+		t.Skip("200k-row fixture skipped with -short")
+	}
+	n := 200_000
+	start := time.Now()
+	f := Build(t, Large(n))
+	t.Logf("built %d messages in %s", n, time.Since(start).Round(time.Millisecond))
+	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE"); got != n {
+		t.Fatalf("messages = %d", got)
 	}
 }

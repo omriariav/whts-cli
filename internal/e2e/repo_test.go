@@ -113,8 +113,9 @@ var (
 	// A JID with digits before the @: phone-number, group, channel or lid ids.
 	jidDigits = regexp.MustCompile(`(\d[\d\-]{3,40})(?::\d+)?@(s\.whatsapp\.net|c\.us|broadcast|lid|g\.us|newsletter)\b`)
 	// Obviously invented shapes for ids that are not phone numbers.
-	inventedLID   = regexp.MustCompile(`^10{12}\d\d$`)              // 1, twelve zeros, two digits
-	inventedGroup = regexp.MustCompile(`^1203630{8,}\d{1,4}$`)      // 120363, zeros, a short counter
+	// A short prefix, at least eight zeros in a row, a short counter: no real id has that.
+	inventedLID   = regexp.MustCompile(`^\d{1,6}0{8,}\d{1,4}$`)
+	inventedGroup = regexp.MustCompile(`^\d{1,6}0{8,}\d{1,4}$`)
 	oldStyleGroup = regexp.MustCompile(`^1?\d{3}55501\d\d-\d{10}$`) // fictional phone + timestamp
 	// National numbers with separators and no plus sign: three groups, ten digits.
 	nationalPhone = regexp.MustCompile(`(?:^|\D)(?:\(\d{3}\)[ .\-]?|\d{3}[ .\-])\d{3}[ .\-]\d{4}(?:\D|$)`)
@@ -740,7 +741,7 @@ var realJIDs = map[string]string{
 	"short phone jid":   mk("3725", "5501", "@s.whatsapp.net"),
 	"lid":               mk("2468", "0135", "7902", "468", "@lid"),
 	"lid, device":       mk("2468", "0135", "7902", "468", ":3", "@lid"),
-	"lid, near shape":   mk("1000", "0000", "0000", "99", "@lid"), // one zero too few
+	"lid, near shape":   mk("1000", "0000", "99", "@lid"), // only seven zeros in a row
 	"group":             mk("1203", "6304", "1234", "5678", "90", "@g.us"),
 	"old-style group":   mk("1415", "867", "5309", "-1600", "000000", "@g.us"),
 	"channel":           mk("1203", "6304", "1234", "5678", "91", "@newsletter"),

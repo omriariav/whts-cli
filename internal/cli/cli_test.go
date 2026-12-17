@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -50,27 +49,6 @@ func TestMainHelpListsCommands(t *testing.T) {
 	}
 }
 
-func TestNotImplemented(t *testing.T) {
-	for _, args := range [][]string{
-		{"search", "hello"},
-	} {
-		args = append(args, "--db-dir", t.TempDir())
-		code, out, errb := runCLI(t, args...)
-		if code != 7 || out != "" {
-			t.Errorf("%v: exit %d stdout %q", args, code, out)
-		}
-		var e struct {
-			Error struct {
-				Code     string `json:"code"`
-				ExitCode int    `json:"exit_code"`
-			} `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(errb), &e); err != nil || e.Error.Code != "not_implemented" || e.Error.ExitCode != 7 {
-			t.Errorf("%v: stderr %q", args, errb)
-		}
-	}
-}
-
 func TestUsageErrors(t *testing.T) {
 	cases := []struct {
 		args []string
@@ -106,8 +84,8 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestTextFormatErrors(t *testing.T) {
-	code, _, errb := runCLI(t, "--format", "text", "search", "q", "--db-dir", t.TempDir())
-	if code != 7 || !strings.HasPrefix(errb, "whts: not_implemented: ") {
+	code, _, errb := runCLI(t, "--format", "text", "search", "q", "--db-dir", t.TempDir()+"/absent")
+	if code != 3 || !strings.HasPrefix(errb, "whts: source_missing: ") || !strings.Contains(errb, "\nhint: ") {
 		t.Errorf("exit %d stderr %q", code, errb)
 	}
 }

@@ -1,11 +1,6 @@
 package cli
 
-import (
-	"context"
-	"flag"
-
-	"github.com/omriariav/whts-cli/internal/output"
-)
+import "flag"
 
 // commands is the command table, in help order.
 var commands = []command{
@@ -54,12 +49,12 @@ var commands = []command{
 			rangeFlags(fs, o)
 			maxFlag(fs, o)
 		},
-		details: "Flags:\n" +
+		details: "Finds messages whose text (or image, video or gif caption) contains <query>\n" +
+			"as typed. A-Z match either case; every other character matches exactly.\n" +
+			"A query that starts with a dash goes after --: whts search -- -5\n\nFlags:\n" +
 			"  --chat CHAT   search only this chat\n" + rangeHelp +
 			"  --max N       at most N results, newest first",
-		run: func(ctx context.Context, e *env, o *options, args []string) error {
-			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "search"))
-		},
+		run: runSearch,
 	},
 	{
 		name:    "export-media",

@@ -79,8 +79,7 @@ func (s *Store) Messages(ctx context.Context, selector string, f MessageFilter, 
 	query := s.schema.messageSelect() + " " + filter.where + " ORDER BY m.ZMESSAGEDATE, m.Z_PK"
 	err = visit(ctx, s.db, query, filter.args, func(rows *sql.Rows) (bool, error) {
 		var r messageRow
-		if err := rows.Scan(&r.pk, &r.date, &r.fromMe, &r.text, &r.rawType, &r.fromJID, &r.memberID, &r.memberName,
-			&r.mediaPK, &r.path, &r.title, &r.mime, &r.size); err != nil {
+		if err := scanMessage(rows, &r); err != nil {
 			return false, dbError(ctx, err)
 		}
 		return true, emit(s.message(chat, jid, directory, r))
@@ -109,8 +108,14 @@ func rangeFilter(pk int64, f MessageFilter) predicate {
 // Use only fixed projections and join clauses. A missing optional column
 // becomes SQL NULL, keeping the scan order independent of schema version.
 func (s schema) messageSelect() string {
-	fields := []string{"m.Z_PK", "CAST(m.ZMESSAGEDATE AS REAL)", "m.ZISFROMME", "m.ZTEXT"}
-	joins := ""
+	fields, joins := s.messageColumns()
+	return "SELECT " + strings.Join(fields, ", ") + " FROM ZWAMESSAGE m" + joins
+}
+
+// messageColumns returns the projection scanned into a messageRow and the
+// joins it needs, with ZWAMESSAGE as m.
+func (s schema) messageColumns() (fields []string, joins string) {
+	fields = []string{"m.Z_PK", "CAST(m.ZMESSAGEDATE AS REAL)", "m.ZISFROMME", "m.ZTEXT"}
 	add := func(enabled bool, table, alias string, cols ...string) {
 		for _, col := range cols {
 			expr := "NULL"
@@ -131,5 +136,12 @@ func (s schema) messageSelect() string {
 		joins += " LEFT JOIN ZWAMEDIAITEM a ON a.Z_PK = m.ZMEDIAITEM"
 	}
 	add(media, "ZWAMEDIAITEM", "a", "Z_PK", "ZMEDIALOCALPATH", "ZTITLE", "ZVCARDSTRING", "ZFILESIZE")
-	return "SELECT " + strings.Join(fields, ", ") + " FROM ZWAMESSAGE m" + joins
+	return fields, joins
+}
+
+// scanMessage scans the messageColumns projection, then extra destinations.
+func scanMessage(rows *sql.Rows, r *messageRow, extra ...any) error {
+	dest := []any{&r.pk, &r.date, &r.fromMe, &r.text, &r.rawType, &r.fromJID, &r.memberID, &r.memberName,
+		&r.mediaPK, &r.path, &r.title, &r.mime, &r.size}
+	return rows.Scan(append(dest, extra...)...)
 }

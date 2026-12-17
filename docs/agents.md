@@ -55,6 +55,11 @@ invented.
    whts search "train tickets" --days 30 --max 20
    ```
 
+   Results are newest first and carry `chat_name`. The query matches message text and
+   media captions as typed: only A–Z ignore case, so try the other spellings yourself
+   (for example an accented and an unaccented form). Add `--chat <id>` once you know
+   the chat.
+
 5. `export-media` is the only command that writes files. Run it only when the user asked
    for copies, into a folder the user named, with a bound:
 

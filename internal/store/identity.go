@@ -132,3 +132,27 @@ func (s *Store) phone(id string) *string {
 		return nil
 	}
 }
+
+// Cross-identity names are safe only for a one-to-one mapping. loadPhones
+// already drops conflicting phones for a LID. Also exclude the reverse case.
+func nameAliases(phones map[string]string) map[string]string {
+	byPhone := make(map[string]string)
+	for lid, phone := range phones {
+		if phone == "" {
+			continue
+		}
+		if _, seen := byPhone[phone]; seen {
+			lid = ""
+		}
+		byPhone[phone] = lid
+	}
+	aliases := make(map[string]string)
+	for phone, lid := range byPhone {
+		if lid != "" {
+			p, l := phone+"@s.whatsapp.net", lid+"@lid"
+			aliases[p], aliases[l] = l, p
+			aliases[phone+"@c.us"] = l
+		}
+	}
+	return aliases
+}

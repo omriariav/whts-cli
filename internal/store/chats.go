@@ -13,12 +13,30 @@ type session struct {
 	jid, name sql.NullString
 }
 
+// Use the same whitespace normalization for uniqueness and selector matching.
+// Check all sessions, including ones excluded by the current filter or limit.
+func sharedIDs(ctx context.Context, db *sql.DB) (map[string]bool, error) {
+	seen := make(map[string]bool)
+	err := visit(ctx, db, "SELECT ZCONTACTJID FROM ZWACHATSESSION", nil, func(rows *sql.Rows) (bool, error) {
+		var raw sql.NullString
+		if err := rows.Scan(&raw); err != nil {
+			return false, dbError(ctx, err)
+		}
+		id := strings.TrimSpace(raw.String)
+		_, exists := seen[id]
+		seen[id] = exists
+		return true, nil
+	})
+	return seen, err
+}
+
 func (s *Store) chat(c session) Chat {
-	id := strings.TrimSpace(c.jid.String)
-	if id == "" {
+	jid := strings.TrimSpace(c.jid.String)
+	id := jid
+	if id == "" || s.shared[id] || strings.HasPrefix(id, "pk:") {
 		id = "pk:" + strconv.FormatInt(c.pk, 10)
 	}
-	return Chat{ID: id, Name: realName(c.name.String), Phone: s.phone(id), Kind: chatKind(id)}
+	return Chat{ID: id, Name: realName(c.name.String), Phone: s.phone(jid), Kind: chatKind(jid)}
 }
 
 // Chats streams sessions newest first. An extra matching row, not merely

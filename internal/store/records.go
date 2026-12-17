@@ -27,12 +27,21 @@ var messageTypes = map[int64]string{
 	7: "text", 8: "document", 10: "system", 11: "gif", 14: "deleted", 15: "sticker", 46: "poll",
 }
 
+var jidLocal = regexp.MustCompile(`^[0-9]+(-[0-9]+)?(:[0-9]+)?$`)
+
 func jidOnly(text string) bool {
 	if !strings.Contains(text, "@") {
 		return false
 	}
 	parts := strings.FieldsFunc(text, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	for _, part := range parts {
+		if part == "status@broadcast" {
+			continue
+		}
+		local, _, _ := strings.Cut(part, "@")
+		if !jidLocal.MatchString(local) {
+			return false
+		}
 		switch domain(part) {
 		case "s.whatsapp.net", "c.us", "lid", "g.us", "broadcast", "newsletter", "status", "bot", "lid.status":
 		default:
@@ -42,7 +51,7 @@ func jidOnly(text string) bool {
 	return len(parts) > 0
 }
 
-func (s *Store) message(chat Chat, directory names, r messageRow) Message {
+func (s *Store) message(chat Chat, jid string, directory names, r messageRow) Message {
 	m := Message{ID: strconv.FormatInt(r.pk, 10), ChatID: chat.ID, Time: displayTime(r.date),
 		FromMe: r.fromMe.Int64 != 0, RawType: r.rawType, Text: nonempty(r.text.String)}
 	if r.rawType != nil {
@@ -53,36 +62,42 @@ func (s *Store) message(chat Chat, directory names, r messageRow) Message {
 	if m.Type == "" {
 		m.Type = "unknown"
 	}
-	if jidOnly(r.text.String) {
+	if !m.FromMe {
+		m.Sender = s.sender(chat, jid, directory, r)
+	}
+	if r.mediaPK != nil {
+		a := attachment(r, m.Type)
+		if m.Text == nil && (a.Kind == "image" || a.Kind == "video" || a.Kind == "gif") {
+			m.Text, a.Title = a.Title, nil
+		}
+		m.Attachment = a
+	}
+	if m.Text != nil && jidOnly(*m.Text) {
 		m.Type = "system"
 	}
 	if m.Type == "system" {
 		m.Text = nil
 	}
-	if !m.FromMe {
-		m.Sender = s.sender(chat, directory, r)
-	}
-	if r.mediaPK != nil {
-		m.Attachment = attachment(r, m.Type)
-	}
 	return m
 }
 
-func (s *Store) sender(chat Chat, directory names, r messageRow) *Sender {
+func (s *Store) sender(chat Chat, jid string, directory names, r messageRow) *Sender {
 	if chat.Kind == "direct" {
-		id := chat.ID
-		return &Sender{ID: &id, Phone: chat.Phone, Name: chat.Name}
+		return &Sender{ID: &jid, Phone: chat.Phone, Name: chat.Name}
 	}
 	id := strings.TrimSpace(r.memberID.String)
 	if id == "" && chatKind(strings.TrimSpace(r.fromJID.String)) == "direct" {
 		id = strings.TrimSpace(r.fromJID.String)
 	}
 	name := realName(r.memberName.String)
-	if name == nil {
-		name = nonempty(directory.saved[id])
-	}
-	if name == nil {
-		name = nonempty(directory.push[id])
+	alias := directory.aliases[id]
+	for _, source := range []map[string]string{directory.saved, directory.push} {
+		if name == nil {
+			name = nonempty(source[id])
+		}
+		if name == nil {
+			name = nonempty(source[alias])
+		}
 	}
 	if name == nil && id == "" {
 		return nil
@@ -101,6 +116,15 @@ func attachment(r messageRow, kind string) *Attachment {
 	case "image", "video", "audio", "document", "gif", "sticker":
 	default:
 		a.Kind = "other"
+	}
+	if (kind == "unknown" || r.rawType == nil) && a.MIMEType != nil {
+		major, _, _ := strings.Cut(*a.MIMEType, "/")
+		switch major {
+		case "image", "video", "audio":
+			a.Kind = major
+		default:
+			a.Kind = "document"
+		}
 	}
 	if a.StoredPath != "" {
 		base := path.Base(strings.ReplaceAll(a.StoredPath, `\`, "/"))

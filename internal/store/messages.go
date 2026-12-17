@@ -12,13 +12,13 @@ func coreSeconds(t time.Time) float64 {
 }
 
 type names struct {
-	saved, push map[string]string
+	saved, push, aliases map[string]string
 }
 
 // Read the two directories once per group stream. They depend on contacts,
 // never on the number of messages, and duplicates cannot multiply a result.
 func (s *Store) loadNames(ctx context.Context) (names, error) {
-	n := names{saved: map[string]string{}, push: map[string]string{}}
+	n := names{saved: map[string]string{}, push: map[string]string{}, aliases: nameAliases(s.phones)}
 	load := func(query string, dst map[string]string, directOnly bool) error {
 		return visit(ctx, s.db, query, nil, func(rows *sql.Rows) (bool, error) {
 			var key, value sql.NullString
@@ -53,6 +53,7 @@ func (s *Store) Messages(ctx context.Context, selector string, f MessageFilter, 
 		return false, err
 	}
 	chat := s.chat(c)
+	jid := strings.TrimSpace(c.jid.String)
 	var directory names
 	if chat.Kind != "direct" {
 		directory, err = s.loadNames(ctx)
@@ -82,7 +83,7 @@ func (s *Store) Messages(ctx context.Context, selector string, f MessageFilter, 
 			&r.mediaPK, &r.path, &r.title, &r.mime, &r.size); err != nil {
 			return false, dbError(ctx, err)
 		}
-		return true, emit(s.message(chat, directory, r))
+		return true, emit(s.message(chat, jid, directory, r))
 	})
 	return truncated, err
 }

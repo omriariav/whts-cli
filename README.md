@@ -46,6 +46,19 @@ a terminal with Full Disk Access can read your WhatsApp database directly, even 
 you don't want this for every agent, give the permission only to a separate terminal app
 and run `whts` there.
 
+If agents must run in an app that has the permission, start them with
+[scripts/whatsapp-guard.sh](scripts/whatsapp-guard.sh). It runs a command in a macOS
+sandbox that blocks WhatsApp's folders, for the command and everything it starts:
+
+```sh
+git clone https://github.com/omriariav/whts-cli
+whts-cli/scripts/whatsapp-guard.sh claude
+```
+
+`go install` does not install this script. Inside the guard `whts` has no access either.
+The guard stops accidents and ordinary snooping, not a determined agent, and Codex needs
+its own setting instead: see [docs/guard.md](docs/guard.md).
+
 Then check the setup. `doctor` prints states and counts only, never content:
 
 ```sh

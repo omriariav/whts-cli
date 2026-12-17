@@ -1,6 +1,8 @@
 package snapshot
 
 import (
+	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -44,5 +46,30 @@ func TestProtectedSource(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestFailedCleanupCanBeSwept(t *testing.T) {
+	dir, root := setup(t)
+	write(t, filepath.Join(dir, ChatStorage), []byte("fixture"))
+	var stuck string
+	original := errors.New("query failed")
+	err := With(t.Context(), dir, ChatStorage, func(path string) error {
+		if err := unix.Chflags(path, unix.UF_IMMUTABLE); err != nil {
+			t.Skip(err)
+		}
+		stuck = path
+		return original
+	})
+	if err := unix.Chflags(stuck, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(err, ErrCleanup) || !errors.Is(err, original) {
+		t.Fatalf("lost cause: %v", err)
+	}
+	age(t, filepath.Dir(filepath.Dir(stuck)))
+	sweep(root, dir)
+	if _, err := os.Stat(stuck); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stale copy survived cleanup")
 	}
 }

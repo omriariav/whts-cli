@@ -282,7 +282,7 @@ func TestNestedAndUnsafeTemp(t *testing.T) {
 	write(t, filepath.Join(dir, ChatStorage), []byte("main"))
 	write(t, filepath.Join(dir, LID), []byte("lid"))
 	err := With(t.Context(), dir, ChatStorage, func(path string) error {
-		age(t, filepath.Dir(path))
+		age(t, filepath.Dir(filepath.Dir(path)))
 		return With(t.Context(), dir, LID, func(other string) error {
 			if string(read(t, path)) != "main" || string(read(t, other)) != "lid" {
 				t.Fatal("snapshot lost")

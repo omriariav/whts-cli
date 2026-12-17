@@ -15,6 +15,7 @@ import (
 
 const (
 	lockName = ".whts-lock"
+	dataDir  = "data"
 	staleAge = time.Minute
 )
 
@@ -111,7 +112,7 @@ func sweep(root, source string) {
 			continue
 		}
 		if now, err := os.Lstat(dir); err == nil && os.SameFile(info, now) {
-			_ = os.RemoveAll(dir)
+			_ = removeSnapshot(dir)
 		}
 		_ = f.Close()
 	}
@@ -133,7 +134,11 @@ func attempt(ctx context.Context, root, src string, c copier, fn func(string) er
 		}
 	}()
 
-	dst := filepath.Join(dir, filepath.Base(src))
+	data := filepath.Join(dir, dataDir)
+	if err := os.Mkdir(data, 0700); err != nil {
+		return false, ErrIO
+	}
+	dst := filepath.Join(data, filepath.Base(src))
 	if err := copyOnce(ctx, src, dst, c); err != nil {
 		err = sourceError(err)
 		return errors.Is(err, ErrUnstable), err
@@ -145,8 +150,17 @@ func attempt(ctx context.Context, root, src string, c copier, fn func(string) er
 	return false, fn(dst)
 }
 
+// Keep the marker until all private data is gone. If deletion fails, a
+// later sweep can still recognise and lock the abandoned directory.
+func removeSnapshot(dir string) error {
+	if err := os.RemoveAll(filepath.Join(dir, dataDir)); err != nil {
+		return err
+	}
+	return os.RemoveAll(dir)
+}
+
 func cleanup(dir string, marker *os.File, err error) error {
-	removeErr := os.RemoveAll(dir)
+	removeErr := removeSnapshot(dir)
 	var closeErr error
 	if marker != nil {
 		closeErr = marker.Close()

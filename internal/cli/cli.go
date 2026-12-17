@@ -43,7 +43,7 @@ type options struct {
 	kind            string
 	out             string
 
-	valueErr *output.Error // first bad flag value, see flagError
+	valueErr *output.Error // first bad flag value, see options.reject
 }
 
 type command struct {
@@ -70,53 +70,58 @@ func finish(ctx context.Context, f output.Format, err error, stderr io.Writer) i
 	if err == nil {
 		return output.ExitOK
 	}
+	c := output.Classify(err, mapSentinel)
 	if output.IsBrokenPipe(err) {
-		// The reader took what it wanted (whts chats | head).
-		return output.ExitOK
+		// The reader took what it wanted (whts chats | head). A private copy
+		// that could not be removed must still be reported.
+		if c.Cleanup == nil {
+			return output.ExitOK
+		}
+		output.WriteError(stderr, f, c.Cleanup)
+		return c.Cleanup.ExitCode()
 	}
-	e, cleanup := classify(err)
+	e, cleanupNotice := c.Report()
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		e = output.Wrap(err, output.CodeInterrupted, "interrupted")
 	}
 	output.WriteError(stderr, f, e)
-	if cleanup {
+	if cleanupNotice {
 		output.WriteNotice(stderr, f, output.CleanupNotice)
 	}
 	return e.ExitCode()
 }
 
-// sentinels maps errors of other packages, matched with errors.Is, to codes.
-// The snapshot and store sentinels are added here when those packages land.
-// Sentinels that are themselves *output.Error need no entry.
-var sentinels []struct {
+// sentinel maps an error value of another package to the error to report.
+type sentinel struct {
 	target error
 	err    *output.Error
 }
 
-// classify maps an error from any package to the *output.Error to report,
-// and whether a cleanup failure must also be reported as a notice. Errors
-// that match nothing become "internal" and their text is dropped.
-func classify(err error) (*output.Error, bool) {
-	// Every matching sentinel is kept: a joined error can hold several (for
-	// example a snapshot error plus a cleanup failure), and output.Classify
-	// decides which one sets the exit code.
-	var matched []error
+// sentinels maps the snapshot and store sentinel errors; they are added when
+// those packages land. Errors that match nothing become "internal" and their
+// text is dropped.
+var sentinels []sentinel
+
+// mapSentinel maps one node of an error tree. It compares the node itself,
+// not its descendants, so that each error of a joined tree is classified on
+// its own (see output.Classify).
+func mapSentinel(n error) *output.Error {
 	for _, s := range sentinels {
-		if errors.Is(err, s.target) {
-			matched = append(matched, s.err)
+		if n == s.target { //nolint:errorlint // node-level match; Classify walks the tree
+			return s.err
 		}
 	}
-	return output.Classify(errors.Join(append(matched, err)...))
+	return nil
 }
 
 func run(ctx context.Context, o *options, args []string, stdout, stderr io.Writer) error {
 	// Global flags before the command name.
 	gfs := newFlagSet("whts")
 	globalFlags(gfs, o)
-	if err := gfs.Parse(args); err != nil {
-		return flagError(err, o)
+	rest, err := parseArgs(gfs, o, args, true)
+	if err != nil {
+		return err
 	}
-	rest := gfs.Args()
 	if o.version {
 		return printVersion(stdout)
 	}
@@ -141,7 +146,7 @@ func run(ctx context.Context, o *options, args []string, stdout, stderr io.Write
 	if cmd.flags != nil {
 		cmd.flags(fs, o)
 	}
-	pos, err := parseInterspersed(fs, o, rest)
+	pos, err := parseArgs(fs, o, rest, false)
 	if err != nil {
 		return err
 	}
@@ -173,7 +178,7 @@ func run(ctx context.Context, o *options, args []string, stdout, stderr io.Write
 
 func globalFlags(fs *flag.FlagSet, o *options) {
 	fs.Var(formatValue{&o.format, o}, "format", "")
-	fs.StringVar(&o.dbDir, "db-dir", "", "")
+	fs.Var(textValue{&o.dbDir, o}, "db-dir", "")
 	fs.BoolVar(&o.help, "help", false, "")
 	fs.BoolVar(&o.help, "h", false, "")
 	fs.BoolVar(&o.version, "version", false, "")

@@ -10,8 +10,9 @@ import (
 	"github.com/omriariav/whts-cli/internal/output"
 )
 
-// newFlagSet returns a FlagSet that never prints: the flag package's own
-// messages quote the offending argument, and errors must not echo input.
+// newFlagSet returns a FlagSet used only as a registry of flags: parseArgs
+// does the tokenising, and the flag package never prints (its messages quote
+// the offending argument, and errors must not echo input).
 func newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -19,39 +20,70 @@ func newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
-// parseInterspersed parses flags that may appear before, between or after
-// positional arguments, so "whts messages <chat> --max 5" works. A "--"
-// ends flag parsing; everything after it is positional.
-func parseInterspersed(fs *flag.FlagSet, o *options, args []string) ([]string, error) {
+// parseArgs parses args against the flags registered in fs and returns the
+// positional arguments. Flags may come before, between or after positional
+// arguments ("whts messages <chat> --max 5"). Forms: --name value,
+// --name=value, -name value; boolean flags take no separate value. A "--"
+// that stands where a flag could start ends flag parsing and everything
+// after it is positional; a "--" that is the value of a flag ("--chat --")
+// is just a value. "-" alone is positional.
+//
+// With stopAtPositional, parsing stops at the first positional argument and
+// the rest is returned unparsed (for global flags before the command name).
+func parseArgs(fs *flag.FlagSet, o *options, args []string, stopAtPositional bool) ([]string, error) {
 	var pos []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, flagError(err, o)
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return append(pos, args[i+1:]...), nil
 		}
-		rest := fs.Args()
-		if len(rest) == 0 {
-			return pos, nil
+		if len(a) < 2 || a[0] != '-' {
+			if stopAtPositional {
+				return append(pos, args[i:]...), nil
+			}
+			pos = append(pos, a)
+			continue
 		}
-		consumed := len(args) - len(rest)
-		if consumed > 0 && args[consumed-1] == "--" {
-			return append(pos, rest...), nil
+		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		value, hasValue := "", false
+		if eq := strings.IndexByte(name, '='); eq >= 0 {
+			name, value, hasValue = name[:eq], name[eq+1:], true
 		}
-		pos = append(pos, rest[0])
-		args = rest[1:]
+		f := fs.Lookup(name)
+		if name == "" || f == nil {
+			return nil, output.New(output.CodeUsage, "unknown flag")
+		}
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+			if !hasValue {
+				value = "true"
+			}
+		} else if !hasValue {
+			next := args[i+1:]
+			if len(next) == 0 {
+				return nil, output.New(output.CodeInvalidArgument, "flag needs a value")
+			}
+			value = next[0]
+			i++
+		}
+		if err := fs.Set(name, value); err != nil {
+			if o.valueErr != nil {
+				return nil, o.valueErr
+			}
+			// The flag package's text quotes the value; keep only the cause.
+			return nil, output.Wrap(err, output.CodeInvalidArgument, "invalid flag value")
+		}
 	}
+	return pos, nil
 }
 
-// flagError turns a flag package error into a usage error without its text,
-// which quotes the argument. The flag package formats a Value's error with
-// %v, so the typed error a Value returned is taken from o.valueErr instead.
-func flagError(err error, o *options) error {
-	if o.valueErr != nil {
-		return o.valueErr
+// reject records the first bad flag value and returns it. A Value's Set
+// error passes through the flag package, which formats it with %v; the typed
+// error is taken from o.valueErr instead.
+func (o *options) reject(err *output.Error) error {
+	if o.valueErr == nil {
+		o.valueErr = err
 	}
-	if strings.HasPrefix(err.Error(), "flag provided but not defined") {
-		return output.Wrap(err, output.CodeUsage, "unknown flag")
-	}
-	return output.Wrap(err, output.CodeInvalidArgument, "invalid flag value or missing value")
+	return err
 }
 
 // formatValue is the --format flag.
@@ -76,7 +108,54 @@ func (v formatValue) Set(s string) error {
 	return nil
 }
 
-// countValue is a non-negative integer flag such as --max or --days.
+// textValue is a string flag that must not be empty. An empty value usually
+// means an unset shell variable ("--db-dir $DIR"); silently falling back to
+// the default would read the real WhatsApp folder instead of a fixture.
+type textValue struct {
+	s *string
+	o *options
+}
+
+func (v textValue) String() string {
+	if v.s == nil {
+		return ""
+	}
+	return *v.s
+}
+
+func (v textValue) Set(s string) error {
+	if s == "" {
+		return v.o.reject(output.New(output.CodeInvalidArgument, "flag value must not be empty"))
+	}
+	*v.s = s
+	return nil
+}
+
+// kindValue is the --kind flag of chats.
+type kindValue struct {
+	s *string
+	o *options
+}
+
+func (v kindValue) String() string {
+	if v.s == nil {
+		return ""
+	}
+	return *v.s
+}
+
+func (v kindValue) Set(s string) error {
+	switch s {
+	case "direct", "group", "channel", "broadcast", "other":
+		*v.s = s
+		return nil
+	}
+	return v.o.reject(output.New(output.CodeInvalidArgument,
+		"unknown chat kind; use direct, group, channel, broadcast or other"))
+}
+
+// countValue is a positive whole number flag such as --max or --days. Zero
+// is rejected: no limit means leaving the flag out.
 type countValue struct {
 	n   *int64
 	set *bool
@@ -85,15 +164,15 @@ type countValue struct {
 
 func (v countValue) String() string {
 	if v.n == nil {
-		return "0"
+		return ""
 	}
 	return strconv.FormatInt(*v.n, 10)
 }
 
 func (v countValue) Set(s string) error {
 	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n < 0 {
-		return v.o.reject(output.New(output.CodeInvalidArgument, "expected a non-negative whole number"))
+	if err != nil || n < 1 {
+		return v.o.reject(output.New(output.CodeInvalidArgument, "expected a whole number of at least 1"))
 	}
 	*v.n = n
 	*v.set = true
@@ -121,14 +200,6 @@ func (v timeValue) Set(s string) error {
 	}
 	*v.t = &t
 	return nil
-}
-
-// reject records the first bad flag value and returns it.
-func (o *options) reject(err *output.Error) error {
-	if o.valueErr == nil {
-		o.valueErr = err
-	}
-	return err
 }
 
 func parseTime(s string, loc *time.Location) (time.Time, *output.Error) {

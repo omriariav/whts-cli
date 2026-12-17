@@ -164,55 +164,73 @@ func (d Detail) value() string {
 	return string(d.text)
 }
 
-// Classify picks the error to report from err, which may be a tree built
-// with errors.Join or %w. The first *Error in the tree whose code is not
-// cleanup_failed decides the exit code; cleanup reports whether a
-// cleanup_failed error is also in the tree (print CleanupNotice then). A
-// tree whose only *Error is cleanup_failed reports that error. A tree with
-// no *Error is internal.
-func Classify(err error) (primary *Error, cleanup bool) {
-	var cleanupErr *Error
-	walk(err, func(e *Error) bool {
-		if e.code == CodeCleanupFailed {
-			if cleanupErr == nil {
-				cleanupErr = e
-			}
-			return true
-		}
-		if primary == nil {
-			primary = e
-		}
-		return true
-	})
+// Classified is what Classify found in an error tree.
+type Classified struct {
+	// Primary is the first *Error (direct or mapped) whose code is not
+	// cleanup_failed.
+	Primary *Error
+	// Cleanup is the first cleanup_failed error, if any.
+	Cleanup *Error
+	// Foreign reports an error in the tree that is neither an *Error nor
+	// mapped to one: an unexpected failure.
+	Foreign bool
+
+	err error
+}
+
+// Report returns the error to print and whether CleanupNotice must follow
+// it. A classified error wins; then an unexpected failure (internal); a
+// cleanup failure on its own is reported as itself.
+func (c Classified) Report() (e *Error, cleanupNotice bool) {
 	switch {
-	case primary != nil:
-		return primary, cleanupErr != nil
-	case cleanupErr != nil:
-		return cleanupErr, false
+	case c.Primary != nil:
+		return c.Primary, c.Cleanup != nil
+	case c.Foreign || c.Cleanup == nil:
+		return Wrap(c.err, CodeInternal, "unexpected internal error"), c.Cleanup != nil
 	default:
-		return Wrap(err, CodeInternal, "unexpected internal error"), false
+		return c.Cleanup, false
 	}
 }
 
-// walk visits every *Error in err's tree, depth first, until visit returns false.
-func walk(err error, visit func(*Error) bool) bool {
-	if err == nil {
-		return true
-	}
-	if e, ok := err.(*Error); ok && !visit(e) { //nolint:errorlint // walks the tree itself
-		return false
-	}
-	switch u := err.(type) { //nolint:errorlint // walks the tree itself
-	case interface{ Unwrap() []error }:
-		for _, c := range u.Unwrap() {
-			if !walk(c, visit) {
-				return false
-			}
+// Classify walks err, which may be a tree built with errors.Join or %w.
+// mapErr, if not nil, maps a single node of the tree (not its descendants)
+// to an *Error, for sentinel errors of other packages; it must compare the
+// node itself, for example with ==. Nodes that are *Error or mapped are not
+// descended into: their causes are their own business.
+func Classify(err error, mapErr func(error) *Error) Classified {
+	c := Classified{err: err}
+	var visit func(error)
+	visit = func(n error) {
+		if n == nil {
+			return
 		}
-	case interface{ Unwrap() error }:
-		return walk(u.Unwrap(), visit)
+		e, ok := n.(*Error) //nolint:errorlint // walks the tree node by node
+		if !ok && mapErr != nil {
+			e = mapErr(n)
+		}
+		if e != nil {
+			if e.code == CodeCleanupFailed {
+				if c.Cleanup == nil {
+					c.Cleanup = e
+				}
+			} else if c.Primary == nil {
+				c.Primary = e
+			}
+			return
+		}
+		switch u := n.(type) { //nolint:errorlint // walks the tree node by node
+		case interface{ Unwrap() []error }:
+			for _, child := range u.Unwrap() {
+				visit(child)
+			}
+		case interface{ Unwrap() error }:
+			visit(u.Unwrap())
+		default:
+			c.Foreign = true
+		}
 	}
-	return true
+	visit(err)
+	return c
 }
 
 // AsError returns err as an *Error. Anything else becomes an internal error

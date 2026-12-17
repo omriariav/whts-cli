@@ -247,7 +247,7 @@ func TestSanitize(t *testing.T) {
 	}
 }
 
-const canary = "CANARY-12025550199@s.whatsapp.net /Users/someone/secret.jpg"
+const canary = "CANARY-12025550199@s.whatsapp.net /Users/example/secret.jpg"
 
 func TestErrorNeverRendersCause(t *testing.T) {
 	cause := fmt.Errorf("open %s: %w", canary, syscall.EACCES)
@@ -329,25 +329,54 @@ func TestClassifyJoinedCleanup(t *testing.T) {
 	cleanup := New(CodeCleanupFailed, "cannot remove the private copy")
 	access := Wrap(syscall.EACCES, CodeNoAccess, "cannot read the WhatsApp folder")
 
-	e, notice := Classify(errors.Join(cleanup, fmt.Errorf("snapshot: %w", access)))
+	e, notice := Classify(errors.Join(cleanup, fmt.Errorf("snapshot: %w", access)), nil).Report()
 	if e.Code() != CodeNoAccess || !notice || e.ExitCode() != 3 {
 		t.Errorf("joined: got %s notice=%v", e.Code(), notice)
 	}
-	e, notice = Classify(fmt.Errorf("wrapped: %w", cleanup))
+	e, notice = Classify(fmt.Errorf("wrapped: %w", cleanup), nil).Report()
 	if e.Code() != CodeCleanupFailed || notice || e.ExitCode() != 1 {
 		t.Errorf("alone: got %s notice=%v", e.Code(), notice)
 	}
-	e, notice = Classify(errors.Join(errors.New(canary), cleanup))
-	if e.Code() != CodeCleanupFailed || notice {
+	// An unexpected error joined with a cleanup failure is internal + notice.
+	e, notice = Classify(errors.Join(errors.New(canary), cleanup), nil).Report()
+	if e.Code() != CodeInternal || !notice || strings.Contains(e.Error(), "CANARY") {
 		t.Errorf("with foreign error: got %s notice=%v", e.Code(), notice)
 	}
-	e, _ = Classify(errors.New(canary))
-	if e.Code() != CodeInternal || strings.Contains(e.Error(), "CANARY") {
+	e, notice = Classify(errors.New(canary), nil).Report()
+	if e.Code() != CodeInternal || notice || strings.Contains(e.Error(), "CANARY") {
 		t.Errorf("foreign: got %v", e)
 	}
 	var b bytes.Buffer
 	WriteNotice(&b, Text, CleanupNotice)
 	if !strings.Contains(b.String(), "cleanup_failed") {
 		t.Errorf("notice: %q", b.String())
+	}
+}
+
+var (
+	errPlainCleanup = errors.New("plain cleanup sentinel")
+	errPlainAccess  = errors.New("plain access sentinel")
+)
+
+func TestClassifyMapsSentinelNodes(t *testing.T) {
+	mapErr := func(n error) *Error {
+		// Node-level match, as Classify requires.
+		if n == errPlainCleanup { //nolint:errorlint // see above
+			return New(CodeCleanupFailed, "cannot remove the private copy")
+		}
+		if n == errPlainAccess { //nolint:errorlint // see above
+			return New(CodeNoAccess, "cannot read the WhatsApp folder")
+		}
+		return nil
+	}
+	c := Classify(errors.Join(fmt.Errorf("copy: %w", errPlainAccess), errPlainCleanup), mapErr)
+	e, notice := c.Report()
+	if e.Code() != CodeNoAccess || !notice || c.Foreign {
+		t.Errorf("got %s notice=%v foreign=%v", e.Code(), notice, c.Foreign)
+	}
+	// A join nested inside a wrapper is still split into its parts.
+	c = Classify(fmt.Errorf("outer: %w", errors.Join(errPlainCleanup, errPlainAccess)), mapErr)
+	if c.Primary == nil || c.Primary.Code() != CodeNoAccess || c.Cleanup == nil {
+		t.Errorf("nested: %+v", c)
 	}
 }

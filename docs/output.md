@@ -9,7 +9,7 @@ Status: **v0.1, schema version 1.** Sections marked *provisional* may still chan
 before the first release.
 
 All names, numbers and messages in the examples are invented. Phone numbers use the
-range reserved for fiction (`+1 202 555 01xx`).
+range reserved for fiction, +1 202 555 0100 to 0199.
 
 ## Streams
 
@@ -114,7 +114,12 @@ chat exits 6 with `ambiguous`.
 
 `--max N` on `messages` keeps the **newest** N messages in the selected range and prints
 them oldest first. There is no limit by default. On `chats` and `search` it keeps the
-first N in the documented order.
+first N in the documented order. `--max` and `--days` take a whole number of at least 1;
+for no limit, leave the flag out.
+
+A flag value may not be empty: `--db-dir ""` (for example from an unset shell variable)
+is rejected with `invalid_argument` instead of falling back to the WhatsApp folder. The
+same holds for `--chat` and `--out`.
 
 ## Records
 

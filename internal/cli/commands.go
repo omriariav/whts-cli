@@ -24,10 +24,10 @@ var commands = []command{
 		usage:   "",
 		flags: func(fs *flag.FlagSet, o *options) {
 			maxFlag(fs, o)
-			fs.StringVar(&o.kind, "kind", "", "")
+			fs.Var(kindValue{&o.kind, o}, "kind", "")
 		},
 		details: "Flags:\n" +
-			"  --kind KIND   only chats of KIND: direct, group, channel, broadcast\n" +
+			"  --kind KIND   only chats of KIND: direct, group, channel, broadcast, other\n" +
 			"  --max N       at most N chats, newest first",
 		run: func(ctx context.Context, e *env, o *options, args []string) error {
 			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "chats"))
@@ -54,7 +54,7 @@ var commands = []command{
 		usage:   "<query>",
 		minArgs: 1, maxArgs: 1,
 		flags: func(fs *flag.FlagSet, o *options) {
-			fs.StringVar(&o.chat, "chat", "", "")
+			fs.Var(textValue{&o.chat, o}, "chat", "")
 			rangeFlags(fs, o)
 			maxFlag(fs, o)
 		},
@@ -71,12 +71,15 @@ var commands = []command{
 		usage:   "<chat | message-id> --out DIR",
 		minArgs: 1, maxArgs: 1,
 		flags: func(fs *flag.FlagSet, o *options) {
-			fs.StringVar(&o.out, "out", "", "")
+			fs.Var(textValue{&o.out, o}, "out", "")
 			rangeFlags(fs, o)
 		},
 		details: "Copies only; never overwrites an existing file.\n\nFlags:\n" +
 			"  --out DIR     directory to copy into (required)\n" + rangeHelp,
 		run: func(ctx context.Context, e *env, o *options, args []string) error {
+			if o.out == "" {
+				return output.New(output.CodeUsage, "missing --out")
+			}
 			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "export-media"))
 		},
 	},

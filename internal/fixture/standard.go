@@ -2,6 +2,7 @@ package fixture
 
 import (
 	"fmt"
+	"path"
 	"strings"
 	"time"
 )
@@ -186,6 +187,7 @@ func (s Spec) Secrets() []string {
 			if m.Media != nil {
 				if m.Media.Path != nil {
 					add(*m.Media.Path)
+					add(path.Base(*m.Media.Path)) // a bare file name leaks as much as the path
 				}
 				add(m.Media.Title)
 				add(m.Media.VCard)

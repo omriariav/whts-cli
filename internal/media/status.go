@@ -51,6 +51,20 @@ const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLO
 // for fn. Export must use openat there with O_NOFOLLOW and O_NONBLOCK and
 // fstat the opened descriptor, never reopen a path based on Status.
 func withParent(dbDir, storedPath string, fn func(parent int, leaf string) string) string {
+	db, err := openDirectory(dbDir)
+	if err != nil {
+		return failure(err)
+	}
+	defer func() { _ = unix.Close(db) }()
+	return withParentAt(db, storedPath, fn)
+}
+
+// openDirectory follows links only for paths supplied by the caller.
+func openDirectory(dir string) (int, error) {
+	return openAt(unix.AT_FDCWD, dir, dirFlags&^unix.O_NOFOLLOW, 0)
+}
+
+func withParentAt(db int, storedPath string, fn func(parent int, leaf string) string) string {
 	if storedPath == "" || strings.HasPrefix(storedPath, "/") || strings.ContainsAny(storedPath, "\x00\\") ||
 		(len(storedPath) >= 3 && storedPath[1:3] == ":/") {
 		return Refused
@@ -67,13 +81,12 @@ func withParent(dbDir, storedPath string, fn func(parent int, leaf string) strin
 			return Refused
 		}
 	}
-	// Only the explicitly selected database directory may be a link.
-	parent, err := openAt(unix.AT_FDCWD, dbDir, dirFlags&^unix.O_NOFOLLOW, 0)
+	parent, err := openAt(db, "Message", dirFlags, 0)
 	if err != nil {
 		return failure(err)
 	}
 	defer func() { _ = unix.Close(parent) }()
-	for _, part := range append([]string{"Message"}, parts[:len(parts)-1]...) {
+	for _, part := range parts[:len(parts)-1] {
 		if part == "" || part == "." {
 			continue
 		}

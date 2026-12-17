@@ -70,14 +70,12 @@ var commands = []command{
 			fs.Var(textValue{&o.out, o}, "out", "")
 			rangeFlags(fs, o)
 		},
-		details: "Copies only; never overwrites an existing file.\n\nFlags:\n" +
-			"  --out DIR     directory to copy into (required)\n" + rangeHelp,
-		run: func(ctx context.Context, e *env, o *options, args []string) error {
-			if o.out == "" {
-				return output.New(output.CodeUsage, "missing --out")
-			}
-			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "export-media"))
-		},
+		details: "Copies only; never overwrites an existing file. A bare number is a message\n" +
+			"id; anything else is a chat, as for whts messages.\n\nFlags:\n" +
+			"  --out DIR     directory to copy into (required); created if only its last\n" +
+			"                part is missing; never inside a WhatsApp folder\n" + rangeHelp +
+			"                (the range applies to a chat only)",
+		run: runExport,
 	},
 }
 

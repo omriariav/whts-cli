@@ -399,6 +399,12 @@ func (f *Fixture) writeMedia(t testing.TB) {
 					content = []byte("invented media bytes for " + filepath.Base(target))
 				}
 				must(t, os.WriteFile(target, content, 0o600))
+				if m.Media.SparseSize > 0 {
+					must(t, os.Truncate(target, m.Media.SparseSize))
+				}
+				if m.Media.Mode != 0 {
+					must(t, os.Chmod(target, m.Media.Mode))
+				}
 			case FileDir:
 				must(t, os.MkdirAll(target, 0o700))
 			case FileFIFO:

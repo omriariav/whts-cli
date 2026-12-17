@@ -76,8 +76,9 @@ Stored values are made safe for a terminal. These are replaced with visible esca
 such as `\x1b` or `\u202e`: C0 controls, DEL, C1 controls, U+202D and U+202E (bidi
 overrides), U+2028 and U+2029 (line and paragraph separators), and bytes that are not
 valid UTF-8. Other direction marks are kept, since real right-to-left text needs them.
-Message text keeps its newlines, with continuation lines indented; single-line fields
-such as names show a newline or tab as `\n` or `\t`.
+Message text keeps its newlines and tabs, with continuation lines indented; every other
+control character in it is escaped. Single-line fields such as names show a newline or
+tab as `\n` or `\t`.
 
 ## Conventions
 
@@ -154,6 +155,29 @@ same holds for `--chat` and `--out`.
 
 `search` adds `chat_name` (string or null) after `chat_id`, so results across chats can
 be read without a second call.
+
+#### How `search` matches
+
+`whts search <query>` returns the messages whose `text`, exactly as printed, contains
+the query. That is the message text, or the caption of an image, video or gif; never a
+document title, file name, sender name or chat name. Rows printed with `text` `null`
+(system rows, deleted messages) are never found.
+
+- The query is matched as typed: no trimming, no wildcards. `%`, `_` and `\` are
+  ordinary characters. A query that is only spaces is an ordinary query.
+- Only A–Z and a–z match either case. Every other character matches exactly:
+  - Hebrew has no case and matches as typed: `whts search שלום` finds "שלום לכולם".
+  - Accented and non-Latin letters are case-sensitive: `whts search café` finds "Café"
+    but not "CAFÉ", and `whts search école` does not find "ÉCOLE".
+  - There is no Unicode normalisation: an "é" typed as one character does not match an
+    "é" stored as "e" plus a combining accent.
+- Results are newest first (null times last), each the same record as in `messages`
+  plus `chat_name`. `--chat` limits the search to one chat (selected as for
+  `messages`); `--since`, `--until`, `--days` and `--max` work as for the other
+  commands.
+- A query that starts with a dash goes after `--`: `whts search -- -5`.
+- An empty query, one over 1024 bytes, or one that holds a NUL byte or is not valid
+  UTF-8 exits 2 with `invalid_argument`. The query is never printed in an error.
 
 Sender:
 

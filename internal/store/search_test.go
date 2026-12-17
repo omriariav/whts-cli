@@ -239,6 +239,34 @@ func TestSearchStreamStops(t *testing.T) {
 	}
 }
 
+// A cancellation while SQLite scans and sorts, before any row comes back
+// and with nothing matching, stops the search with context.Canceled.
+func TestSearchCancelledDuringScan(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large generated chat")
+	}
+	dir := fixture.Build(t, fixture.Large(200000)).Dir
+	tempRoot(t)
+	err := With(t.Context(), dir, func(s *Store) error {
+		for _, q := range []string{"no-such-text", "x"} {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Millisecond)
+			start := time.Now()
+			_, err := s.Search(ctx, q, SearchFilter{}, func(SearchResult) error { time.Sleep(time.Millisecond); return nil })
+			cancel()
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%q: err %v, want the context error", q, err)
+			}
+			if d := time.Since(start); d > 2*time.Second {
+				t.Errorf("%q: stopped after %v", q, d)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSearchLarge(t *testing.T) {
 	if testing.Short() {
 		t.Skip("large generated chat")

@@ -73,7 +73,7 @@ func (r *Report) inspectChat(ctx context.Context, db *sql.DB) error {
 			firstErr = err
 		}
 	}
-	if s["Z_METADATA"]["Z_UUID"] {
+	if s.has("Z_METADATA", "Z_UUID") {
 		id, err := storeID(ctx, db)
 		r.HasStoreID = err == nil && id != ""
 		if firstErr == nil {
@@ -89,7 +89,7 @@ func (r *Report) inspectChat(ctx context.Context, db *sql.DB) error {
 func count(ctx context.Context, db *sql.DB, query string) (*int64, error) {
 	var n int64
 	if err := db.QueryRowContext(ctx, query).Scan(&n); err != nil {
-		return nil, err
+		return nil, dbError(ctx, err)
 	}
 	return &n, nil
 }

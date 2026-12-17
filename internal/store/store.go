@@ -15,7 +15,9 @@ import (
 var ErrSchema = errors.New("database schema not recognised")
 
 // Keep the connection lifetime inside the snapshot lifetime, including on
-// panic or cancellation. Callers must use the context for streaming queries.
+// panic or cancellation. Callbacks must use ctx for queries, classify SQL
+// failures at the call site with dbError, and only return data-free errors.
+// Caller errors such as a closed output pipe pass through unchanged.
 func withDB(ctx context.Context, dir, name string, fn func(*sql.DB) error) error {
 	return snapshot.With(ctx, dir, name, func(path string) (err error) {
 		uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=trusted_schema(0)"}
@@ -29,7 +31,7 @@ func withDB(ctx context.Context, dir, name string, fn func(*sql.DB) error) error
 				err = snapshot.ErrIO
 			}
 		}()
-		return dbError(ctx, fn(db))
+		return fn(db)
 	})
 }
 
@@ -40,9 +42,6 @@ func dbError(ctx context.Context, err error) error {
 	}
 	if err == nil {
 		return nil
-	}
-	if errors.Is(err, ErrSchema) {
-		return ErrSchema
 	}
 	var e *sqlite.Error
 	if errors.As(err, &e) {

@@ -17,8 +17,8 @@ var chatSchema = []table{
 	{name: "ZWACHATSESSION", required: []string{"Z_PK", "ZCONTACTJID", "ZPARTNERNAME", "ZSESSIONTYPE"}},
 	{name: "ZWAMESSAGE", required: []string{"Z_PK", "ZCHATSESSION", "ZTEXT", "ZMESSAGEDATE", "ZISFROMME"},
 		optional: []string{"ZMESSAGETYPE", "ZMEDIAITEM", "ZGROUPMEMBER", "ZFROMJID", "ZSTANZAID"}},
-	{name: "ZWAMEDIAITEM", optional: []string{"ZMEDIALOCALPATH", "ZTITLE", "ZVCARDSTRING", "ZFILESIZE"}},
-	{name: "ZWAGROUPMEMBER", optional: []string{"ZMEMBERJID", "ZCONTACTNAME"}},
+	{name: "ZWAMEDIAITEM", optional: []string{"Z_PK", "ZMEDIALOCALPATH", "ZTITLE", "ZVCARDSTRING", "ZFILESIZE"}},
+	{name: "ZWAGROUPMEMBER", optional: []string{"Z_PK", "ZMEMBERJID", "ZCONTACTNAME"}},
 	{name: "ZWAPROFILEPUSHNAME", optional: []string{"ZJID", "ZPUSHNAME"}},
 	{name: "Z_METADATA", optional: []string{"Z_UUID"}},
 }
@@ -28,6 +28,16 @@ var lidSchema = []table{
 }
 
 type schema map[string]map[string]bool
+
+// has reports usable columns to query builders. Doctor still inspects
+// the raw column set so it can identify a missing join key precisely.
+func (s schema) has(table, column string) bool {
+	cols := s[table]
+	if (table == "ZWAMEDIAITEM" || table == "ZWAGROUPMEMBER") && !cols["Z_PK"] {
+		return false
+	}
+	return cols[column]
+}
 
 func inspect(ctx context.Context, db *sql.DB, tables []table) (schema, error) {
 	s := schema{}
@@ -41,19 +51,19 @@ func inspect(ctx context.Context, db *sql.DB, tables []table) (schema, error) {
 			WHERE t.schema = ? AND t.type = ? AND t.name = ? COLLATE NOCASE`,
 			"main", "table", t.name)
 		if err != nil {
-			return nil, err
+			return nil, dbError(ctx, err)
 		}
 		cols := map[string]bool{}
 		for rows.Next() {
 			var name string
 			if err := rows.Scan(&name); err != nil {
 				_ = rows.Close()
-				return nil, err
+				return nil, dbError(ctx, err)
 			}
 			cols[name] = true
 		}
 		if err := rows.Err(); err != nil {
-			return nil, err
+			return nil, dbError(ctx, err)
 		}
 		if len(cols) != 0 {
 			s[t.name] = cols
@@ -95,19 +105,19 @@ func (s schema) missing(tables []table) (required, optional []string) {
 func storeID(ctx context.Context, db *sql.DB) (string, error) {
 	rows, err := db.QueryContext(ctx, "SELECT Z_UUID FROM Z_METADATA LIMIT ?", 2)
 	if err != nil {
-		return "", err
+		return "", dbError(ctx, err)
 	}
 	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
-		return "", rows.Err()
+		return "", dbError(ctx, rows.Err())
 	}
 	var v any
 	if err := rows.Scan(&v); err != nil {
-		return "", err
+		return "", dbError(ctx, err)
 	}
 	if rows.Next() {
 		return "", nil
 	}
 	id, _ := v.(string)
-	return strings.TrimSpace(id), rows.Err()
+	return strings.TrimSpace(id), dbError(ctx, rows.Err())
 }

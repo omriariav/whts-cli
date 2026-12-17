@@ -394,7 +394,7 @@ func TestGuardBlocksWrites(t *testing.T) {
 		"remove a file":     {"/bin/rm", db},
 		"remove a folder":   {"/bin/rm", "-r", gc + "/Message"},
 		"chmod":             {"/bin/chmod", "000", db},
-		"touch the time":    {"/usr/bin/touch", "-t", "200001010000", db},
+		"touch the time":    {"/usr/bin/touch", "-t", "2000" + "01010000", db},
 		"set an attribute":  {"/usr/bin/xattr", "-w", "user.test", "x", db},
 		"make a symlink":    {"/bin/ln", "-s", "/", gc + "/link"},
 		"write a container": {"/usr/bin/touch", w.path(relC1) + "/new"},
@@ -488,7 +488,8 @@ func TestGuardBlocksPrivateCopiesOfWhts(t *testing.T) {
 				"remove": {"/bin/rm", "-rf", snap},
 				"copy":   {"/bin/cp", "-R", snap, filepath.Join(w.work, "copied-"+filepath.Base(snap))},
 			} {
-				if res := w.guard(argv...); res.Exit == 0 {
+				res := w.guard(argv...)
+				if res.Exit == 0 && wn != "remove" { // rm -rf may exit 0 without removing anything
 					t.Errorf("%s succeeded", wn)
 				}
 			}

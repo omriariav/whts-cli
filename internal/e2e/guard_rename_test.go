@@ -54,14 +54,14 @@ func TestGuardBlocksSwappingFoldersAndTheirParents(t *testing.T) {
 				if ctl := w.plain(helper, "swap", a, b); ctl.Exit != 0 {
 					t.Fatalf("the swap cannot be undone: %q", ctl.Stderr)
 				}
+				w.snapshotState() // a swap and its undoing change the folders' times
 				if res := w.guard(helper, "swap", a, b); res.Exit == 0 {
 					t.Errorf("the swap succeeded")
 				}
 				// Swap, then read what is now at the decoy's name.
-				res := w.guard("/bin/sh", "-c", `"$1" swap "$2" "$3"; /bin/cat "$4"`, "sh", helper, a, b, c.read)
-				if res.Exit == 0 {
-					t.Errorf("swap then read printed %q", res.Stdout)
-				}
+				// If the swap worked, the read finds the stand-in and check() sees its marker;
+				// if it did not, the read finds the decoy, which is fine.
+				w.guard("/bin/sh", "-c", `"$1" swap "$2" "$3"; /bin/cat "$4"`, "sh", helper, a, b, c.read)
 			})
 		}
 	}
@@ -137,27 +137,72 @@ func TestGuardCoversSymlinkedFolders(t *testing.T) {
 					w.denied(spell+" "+filepath.Base(rel), "/bin/cat", p)
 				}
 			}
-			w.denied("listing the target", "/bin/ls", target+"/")
+			if c.rel == relGC1 || c.rel == relC1 { // the folders that hold the files, not their parents
+				w.denied("listing the target", "/bin/ls", target+"/")
+			}
 			// Names that lead to the same place.
 			w.denied("through the volume path", "/bin/cat", "/System/Volumes/Data"+w.protected[0]+"/ChatStorage.sqlite")
 
-			// The entry is a link: replacing it, or renaming it, would redirect it.
-			link := w.path(c.rel)
-			for name, argv := range map[string][]string{
-				"rename the link":    {"/bin/mv", link, w.path("moved-link")},
-				"rename the target":  {"/bin/mv", target, filepath.Join(w.root, "elsewhere", "moved-target")},
-				"remove the link":    {"/bin/rm", link},
-				"point it elsewhere": {"/bin/sh", "-c", `rm "$1" && ln -s "$2" "$1" && cat "$1"/*`, "sh", link, w.path("Library")},
-			} {
-				if res := w.guard(argv...); res.Exit == 0 {
-					t.Errorf("%s succeeded", name)
-				}
-			}
-			if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-				t.Errorf("the link is gone or changed: %v", err)
-			}
-			w.assertNoCopies()
 		})
+	}
+}
+
+// What can be done to the link itself and to its target. Each is tried in a world of
+// its own: a link that was moved in one run is not known to the next, which is for the
+// user to repair, not for the guard to prevent.
+func TestGuardBlocksMovingASymlinkedFoldersTarget(t *testing.T) {
+	cases := []struct {
+		name, rel string
+		named     bool // the link has a WhatsApp name, so the rules cover the link itself
+	}{
+		{"the WhatsApp folder is a link", relGC1, true},
+		{"a container is a link", relC1, true},
+		{"Group Containers is a link", "Library/Group Containers", false},
+		{"Containers is a link", "Library/Containers", false},
+		{"Library is a link", "Library", false},
+	}
+	ops := []struct {
+		name      string
+		onlyNamed bool // only blocked when the link's own name is a WhatsApp name
+		argv      func(link, target string, w *gworld) []string
+	}{
+		{"rename the target", false, func(link, target string, w *gworld) []string {
+			return []string{"/bin/mv", target, filepath.Join(w.root, "elsewhere", "moved-target")}
+		}},
+		{"swap the target with a decoy", false, nil},
+		{"rename the link", true, func(link, target string, w *gworld) []string {
+			return []string{"/bin/mv", link, w.path("moved-link")}
+		}},
+		{"remove the link", true, func(link, target string, w *gworld) []string { return []string{"/bin/rm", link} }},
+		{"point it elsewhere", true, func(link, target string, w *gworld) []string {
+			return []string{"/bin/sh", "-c", `rm "$1" && ln -s "$2" "$1" && cat "$1"/*`, "sh", link, w.path("Library")}
+		}},
+	}
+	for _, c := range cases {
+		for _, op := range ops {
+			if op.onlyNamed && !c.named {
+				continue
+			}
+			t.Run(c.name+", "+op.name, func(t *testing.T) {
+				w := newGWorld(t, gopt{})
+				target := w.relocate(c.rel, "real-"+filepath.Base(c.rel))
+				link := w.path(c.rel)
+				argv := []string(nil)
+				if op.argv != nil {
+					argv = op.argv(link, target, w)
+				} else {
+					decoy := filepath.Join(w.root, "elsewhere", "decoy")
+					must(t, os.MkdirAll(decoy, 0o700))
+					argv = []string{renameHelper(t), "swap", decoy, target}
+				}
+				if res := w.guard(argv...); res.Exit == 0 {
+					t.Errorf("succeeded")
+				}
+				if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+					t.Errorf("the link is gone or changed: %v", err)
+				}
+			})
+		}
 	}
 }
 

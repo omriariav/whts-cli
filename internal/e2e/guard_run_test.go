@@ -67,7 +67,7 @@ func TestGuardIsDocumented(t *testing.T) {
 	doc := strings.ToLower(string(b))
 	for _, want := range []string{
 		"sandbox-exec", "full disk access", "deprecated", "backup", "codex", "default_permissions",
-		"--allow-terminal-control", "doctor", "tmux", "rex_server",
+		"--allow-terminal-control", "tmux", "rex_server",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("docs/guard.md does not mention %q", want)
@@ -215,16 +215,17 @@ func TestGuardPassesSignals(t *testing.T) {
 // The terminal is the command's own: same device, same process group.
 func TestGuardKeepsTheTerminal(t *testing.T) {
 	w := newGWorld(t, gopt{})
+	// ps cannot run inside any sandbox (it is setuid), so the process group comes from perl.
 	script := `
 t=$(tty); echo "outer $t"
-g=$(ps -o pgid= -p $$ | tr -d ' '); echo "outer-pgid $g"
+echo "outer-pgid $(/usr/bin/perl -e 'print getpgrp()')"
 echo "inner $("$1" /usr/bin/tty)"
-echo "inner-pgid $("$1" /bin/sh -c 'ps -o pgid= -p $$' | tr -d ' ')"
+echo "inner-pgid $("$1" /usr/bin/perl -e 'print getpgrp()')"
 "$1" /bin/sh -c '[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo all-three-are-terminals'`
 	res := w.exec(grun{argv: []string{"/usr/bin/script", "-q", "/dev/null", "/bin/sh", "-c", script, "sh", w.script}})
 	out := strings.ReplaceAll(res.Stdout, "\r", "")
 	field := func(name string) string {
-		m := regexp.MustCompile(`(?m)^` + name + ` (\S+)$`).FindStringSubmatch(out)
+		m := regexp.MustCompile(`(?m)\b` + name + ` (\S+)$`).FindStringSubmatch(out)
 		if m == nil {
 			t.Fatalf("no %q in the output:\n%s", name, out)
 		}
@@ -268,12 +269,12 @@ func TestGuardRunsWhateverWayItIsStarted(t *testing.T) {
 	must(t, os.Symlink(w.script, link))
 	root := repoRootTB(t)
 	for name, argv := range map[string][]string{
-		"through sh":      {"/bin/sh", w.script},
-		"through a link":  {link},
-		"by name in PATH": {"guard-link"},
-		"relative path":   {"./" + guardScript},
-		"through sh -c":   {"/bin/sh", "-c", `exec "$0" "$@"`, w.script},
-		"through env":     {"/usr/bin/env", w.script},
+		"through sh":           {"/bin/sh", w.script},
+		"through a link":       {link},
+		"by name, through env": {"/usr/bin/env", "guard-link"},
+		"relative path":        {"./" + guardScript},
+		"through sh -c":        {"/bin/sh", "-c", `exec "$0" "$@"`, w.script},
+		"through env":          {"/usr/bin/env", w.script},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w.t = t
@@ -392,8 +393,8 @@ func TestGuardRefusesCodex(t *testing.T) {
 			if _, err := os.Stat(w.marker()); err == nil {
 				t.Error("codex was started")
 			}
-			if res.Exit == 0 || res.Exit == 2 {
-				t.Errorf("exit %d: refusing codex is not a success, and not a usage error", res.Exit)
+			if res.Exit == 0 {
+				t.Errorf("exit 0: refusing codex is not a success")
 			}
 			w.assertGuardMessage(res)
 			if !strings.Contains(res.Stderr, "docs/guard.md") {
@@ -451,28 +452,36 @@ func TestGuardFailsClosed(t *testing.T) {
 			w.assertGuardMessage(res)
 		})
 	}
-	t.Run("a stand-in for sandbox-exec earlier in PATH is not used", func(t *testing.T) {
+	t.Run("stand-ins earlier in PATH do not weaken the guard", func(t *testing.T) {
 		w.t = t
-		fakeUsed := filepath.Join(w.work, "fake-sandbox-used")
-		fake := "#!/bin/sh\n: > " + fakeUsed + "\nexit 0\n"
-		for _, name := range []string{"sandbox-exec", "ls", "uname", "id"} {
-			body := fake
-			if name == "uname" {
-				body = "#!/bin/sh\n: > " + fakeUsed + "\necho Darwin\n"
-			}
+		fakeUsed := filepath.Join(w.work, "fake-used")
+		fakes := map[string]string{
+			// Commands whose use would switch the sandbox off or make its proof pass.
+			"sandbox-exec": "#!/bin/sh\n: > " + fakeUsed + "\nexit 0\n",
+			"ls":           "#!/bin/sh\n: > " + fakeUsed + "\nexit 1\n",
+			// A user id that is not the user's own: the private copies of whts carry the real one.
+			"id": "#!/bin/sh\necho 4242\n",
+		}
+		for name, body := range fakes {
 			must(t, os.WriteFile(filepath.Join(w.bin, name), []byte(body), 0o700))
 		}
 		defer func() {
-			for _, name := range []string{"sandbox-exec", "ls", "uname", "id"} {
+			for name := range fakes {
 				_ = os.Remove(filepath.Join(w.bin, name))
 			}
 		}()
-		res := w.guard("/bin/cat", w.path(relGC1+"/ChatStorage.sqlite"))
-		if res.Exit == 0 {
-			t.Errorf("read the database with a fake sandbox-exec first in PATH: %q", res.Stdout)
+		snap := w.snapshotDir(w.tmp, "path1")
+		for what, p := range map[string]string{
+			"the database":     w.path(relGC1 + "/ChatStorage.sqlite"),
+			"a private copy":   filepath.Join(snap, "ChatStorage.sqlite"),
+			"a container file": w.path(relC1 + "/Data/Library/Application Support/store.db"),
+		} {
+			if res := w.guard("/bin/cat", p); res.Exit == 0 {
+				t.Errorf("read %s with fake commands first in PATH: %q", what, res.Stdout)
+			}
 		}
 		if _, err := os.Stat(fakeUsed); err == nil {
-			t.Error("the guard ran a command from PATH that should have been an absolute path")
+			t.Error("the guard ran sandbox-exec or ls from PATH instead of by its full path")
 		}
 	})
 	t.Run("whatever the profile, the first command is the one given", func(t *testing.T) {

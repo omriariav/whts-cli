@@ -73,3 +73,37 @@ func TestDeletedMessageHidesResidue(t *testing.T) {
 		}
 	})
 }
+
+func TestAttachmentNameControls(t *testing.T) {
+	cases := []struct {
+		path, status, name string
+	}{
+		{"sub/nul\x00.jpg", media.Refused, ""},
+		{"sub/line\nbreak.jpg", media.Available, ""},
+		{"sub/escape\x1b.jpg", media.Available, ""},
+		{"sub/delete\x7f.jpg", media.Available, ""},
+		{"sub/control\u0085.jpg", media.Available, ""},
+		{"folder\tname/שלום.jpg", media.Available, "שלום.jpg"},
+	}
+	chat := fixture.Chat{JID: fixture.JIDAlice}
+	for _, tc := range cases {
+		chat.Messages = append(chat.Messages, fixture.Message{Type: fixture.TypeImage, Media: &fixture.Media{
+			Path: fixture.Ptr(tc.path), File: fixture.FileRegular,
+		}})
+	}
+	readFixture(t, fixture.Spec{Chats: []fixture.Chat{chat}}, func(s *Store) {
+		ms := messages(t, s, chat.JID, MessageFilter{}, false)
+		if len(ms) != len(cases) {
+			t.Fatal("attachment count changed")
+		}
+		for i, tc := range cases {
+			a := ms[i].Attachment
+			if a == nil || a.StoredPath != tc.path || a.Status != tc.status {
+				t.Fatalf("case %d: path or status changed", i)
+			}
+			if tc.name == "" && a.FileName != nil || tc.name != "" && !value(a.FileName, tc.name) {
+				t.Errorf("case %d: unexpected file_name", i)
+			}
+		}
+	})
+}

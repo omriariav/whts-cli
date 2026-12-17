@@ -29,25 +29,33 @@ Reading and writing, including listing a folder or reading a file's details:
 Symlinks in `HOME` are resolved, and a WhatsApp entry that is a symlink to a folder
 elsewhere is blocked there too. Folders created after the agent starts are covered.
 
-The rules go by path, so the folders above a blocked place are held in place: `Group
-Containers`, `Containers`, `Library`, `HOME` and every folder up to `/` cannot be
-renamed, swapped or removed, in any letter case. One of them that does not exist yet
-is held once it is made, and cannot be made as a symlink. The same holds above the
-target of a symlinked WhatsApp entry and above a blocked terminal socket. Files and
-other folders inside them work as usual.
+The rules go by path, so everything on the way to a blocked place is held in place:
+`Group Containers`, `Containers`, `Library`, `HOME` and every folder up to `/` cannot
+be renamed, swapped or removed, in any letter case. If one of them is a symlink, the
+link is held as well as every folder and link it leads through, so a later session
+still finds the WhatsApp folders where they are. One that does not exist yet is held
+once it is made, and cannot be made as a symlink. The same holds on the way to the
+target of a symlinked WhatsApp entry and to a blocked terminal socket. Files and other
+folders inside them work as usual.
 
 Everything else is allowed.
 
-Inside the guard, `whts` itself cannot read the WhatsApp folder and reports
-`no_access` (exit 3). Its hint about Full Disk Access does not apply there: run `whts`
-outside the guard.
+Inside the guard, `whts` itself cannot read the WhatsApp folder: `whts doctor` reports
+`no_access` (exit 3), which is the quickest way to see that the guard is on. Its hint
+about Full Disk Access does not apply there: run `whts` outside the guard.
+
+Programs that run with raised privileges (setuid), such as `ps`, `top` and `sudo`, do
+not start inside `sandbox-exec`: they fail with `Operation not permitted`. On macOS 26
+this was seen for `ps`, `top`, `sudo`, `su`, `at`, `atq`, `atrm`, `crontab`, `quota`
+and `traceroute`. The other setuid programs there (`login`, `newgrp`, `batch`) were
+not run and are expected to behave the same.
 
 ### Terminal control
 
 An agent could ask its terminal server to open a new pane, and a new pane is not
 guarded. When `TMUX` or `REX_SERVER` is set, the guard blocks connecting to that
-socket, so the agent cannot drive tmux or Rex. `--allow-terminal-control` turns this
-off. Other ways to control a terminal, such as another tmux socket, AppleScript, or
+socket, so the agent cannot drive tmux or Rex. A socket named through a symlink is
+blocked by both names. `--allow-terminal-control` turns this off. Other ways to control a terminal, such as another tmux socket, AppleScript, or
 another terminal app's remote control, are not covered.
 
 ## It fails closed
@@ -81,6 +89,10 @@ cannot be launched, such as a script with a missing interpreter, is reported by
 | 71 | `sandbox-exec` could not launch the command |
 | 125 | the guard could not be set up, for example inside another sandbox; nothing was started |
 | 127 | the command was not found; nothing was started |
+
+The guard runs every program it uses itself by its absolute path, and drops shell
+functions passed in the environment, so nothing earlier in `PATH` can change the
+rules. `PATH` is used only to find your command.
 
 `HOME` must be an absolute path to a folder that exists. If `REX_SERVER` is set to
 something other than a `unix://` socket, the guard refuses to start rather than leave
@@ -145,7 +157,8 @@ guard.
 - Apple marks `sandbox-exec` as deprecated. It works on macOS 26, and the
   guard refuses to start if it is missing or the check above fails.
 - Only the folders above are covered. Backups, Time Machine, files you exported with
-  `whts export-media`, and any other copy are readable.
+  `whts export-media`, hard links to WhatsApp's files made before the guard started,
+  and any other copy are readable.
 - Only the WhatsApp folders under `HOME` as it is set when the guard starts are
   covered.
 - Removing Full Disk Access from the terminal app is stronger: it applies to every

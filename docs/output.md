@@ -281,7 +281,7 @@ stderr and sets the exit code. In `json` the envelope then has `"complete":false
 | 0 | | Success. Also used when the reader closed stdout early (`whts chats \| head`): `whts` stops, cleans up and exits quietly. |
 | 1 | `internal`, `io`, `cleanup_failed` | Unexpected failure (`internal`: a bug, please report the code and version); a read or write failure such as a full disk while copying (`io`); or the private copy of the database could not be removed and nothing else went wrong (`cleanup_failed`). |
 | 2 | `usage`, `invalid_argument` | Bad command line: unknown command or flag, bad value, missing argument. |
-| 3 | `no_access`, `source_missing` | The WhatsApp folder or database is missing, or reading it was denied (grant Full Disk Access to the terminal app). |
+| 3 | `no_access`, `source_missing` | The WhatsApp folder or database is missing, or reading it was denied: by a sandbox such as `whatsapp-guard.sh`, on purpose (run `whts` outside it), or because the terminal app lacks Full Disk Access. |
 | 4 | `schema_unrecognised` | A required table or column is missing, or `ChatStorage.sqlite` is not a database at all; the app may have changed its format. |
 | 5 | `snapshot_unstable` | The database kept changing while it was copied; retry, or quit WhatsApp. |
 | 6 | `not_found`, `ambiguous` | The chat or message selector matched nothing, or more than one chat. |
@@ -293,7 +293,7 @@ stderr and sets the exit code. In `json` the envelope then has `"complete":false
 With `--format json` or `jsonl` an error is one JSON line:
 
 ```json
-{"error":{"code":"no_access","exit_code":3,"message":"cannot read the WhatsApp folder","hint":"grant Full Disk Access to the app that runs whts (System Settings > Privacy & Security), then retry"}}
+{"error":{"code":"no_access","exit_code":3,"message":"cannot read the WhatsApp folder","hint":"a sandbox such as whatsapp-guard.sh blocks this on purpose: run whts outside it; otherwise grant Full Disk Access to the app that runs whts (System Settings > Privacy & Security), then retry"}}
 ```
 
 With `--format text` it is `whts: no_access: cannot read the WhatsApp folder` followed

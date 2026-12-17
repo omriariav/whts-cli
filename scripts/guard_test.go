@@ -719,6 +719,10 @@ func TestGuardWhts(t *testing.T) {
 		if r.code != 3 || !strings.Contains(r.stdout+r.stderr, `"code":"no_access"`) {
 			t.Errorf("%s inside the guard: exit %d, stdout %q, stderr %q", args[0], r.code, r.stdout, r.stderr)
 		}
+		// The hint names the sandbox before Full Disk Access.
+		if !strings.Contains(r.stderr, "whatsapp-guard.sh blocks this on purpose") {
+			t.Errorf("%s inside the guard: the hint does not name the guard: %q", args[0], r.stderr)
+		}
 		for _, s := range f.Secrets() {
 			if strings.Contains(r.stdout+r.stderr, s) {
 				t.Errorf("%s inside the guard printed fixture content", args[0])

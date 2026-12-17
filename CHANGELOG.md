@@ -7,6 +7,8 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 
 - `scripts/whatsapp-guard.sh`: starts a command, such as an AI agent, in a macOS
@@ -16,6 +18,13 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
   smoke-tests the sandbox before starting anything and refuses to start Codex, which
   needs its own sandbox. See [docs/guard.md](docs/guard.md), which also has a Codex
   permission profile with the same denials.
+
+### Changed
+
+- The `no_access` hint now says first that a sandbox such as `whatsapp-guard.sh`
+  blocks access on purpose, so run `whts` outside it, and only otherwise to grant Full
+  Disk Access. [docs/agents.md](docs/agents.md) tells agents in a guard to tell the
+  user instead of asking for more access.
 
 ## [0.1.0] - 2026-12-17
 
@@ -49,5 +58,6 @@ macOS. Not affiliated with WhatsApp or Meta.
   own and no telemetry.
 - Text output escapes terminal control characters, including bidi overrides.
 
-[Unreleased]: https://github.com/omriariav/whts-cli/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/omriariav/whts-cli/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/omriariav/whts-cli/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/omriariav/whts-cli/releases/tag/v0.1.0

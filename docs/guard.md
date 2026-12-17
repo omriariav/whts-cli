@@ -42,7 +42,19 @@ Everything else is allowed.
 
 Inside the guard, `whts` itself cannot read the WhatsApp folder: `whts doctor` reports
 `no_access` (exit 3), which is the quickest way to see that the guard is on. Its hint
-about Full Disk Access does not apply there: run `whts` outside the guard.
+says that a sandbox such as this one blocks it on purpose, and to run `whts` outside
+it. Granting Full Disk Access does not help inside the guard. An agent that meets
+this error should tell you, not ask for more access or try to get around the block.
+
+### Using whts when you need it
+
+The guard keeps the agent and `whts` alike away from WhatsApp's files. When a task
+needs your messages, either:
+
+- start that agent session without the guard, so it can run `whts` itself; or
+- run `whts` yourself in another terminal, save what the task needs to a file, and
+  give the agent only that file. For example,
+  `whts messages <chat id> --days 7 > week.json`.
 
 Programs that run with raised privileges (setuid), such as `ps`, `top` and `sudo`, do
 not start inside `sandbox-exec`: they fail with `Operation not permitted`. On macOS 26

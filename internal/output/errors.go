@@ -70,7 +70,7 @@ var hints = map[Code]string{
 	CodeInternal:           "this is a bug; please report the error code and the output of whts --version",
 	CodeUsage:              "run whts --help",
 	CodeInvalidArgument:    "run whts <command> --help",
-	CodeNoAccess:           "grant Full Disk Access to the app that runs whts (System Settings > Privacy & Security), then retry",
+	CodeNoAccess:           "a sandbox such as whatsapp-guard.sh blocks this on purpose: run whts outside it; otherwise grant Full Disk Access to the app that runs whts (System Settings > Privacy & Security), then retry",
 	CodeSourceMissing:      "is WhatsApp Desktop installed and signed in? use --db-dir to point at another folder",
 	CodeSchemaUnrecognised: "WhatsApp may have changed its database format; run whts doctor and report the missing names",
 	CodeSnapshotUnstable:   "WhatsApp kept writing while the database was copied; retry, or quit WhatsApp first",

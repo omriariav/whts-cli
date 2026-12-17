@@ -34,7 +34,7 @@ memory stays bounded for very large chats, and the closing fields come after the
 ```json
 {"schema_version":1,"command":"chats","items":[
 {"id":"12025550100@s.whatsapp.net","phone":"12025550100","name":"Alex Example","kind":"direct","last_message_at":"2026-11-30T18:04:11Z","message_count":42},
-{"id":"12025550101-1600000000@g.us","phone":null,"name":"Book Club","kind":"group","last_message_at":"2026-11-29T07:15:00Z","message_count":1280}
+{"id":"120363000000000001@g.us","phone":null,"name":"Book Club","kind":"group","last_message_at":"2026-11-29T07:15:00Z","message_count":1280}
 ],"count":2,"truncated":false,"complete":true}
 ```
 
@@ -107,7 +107,11 @@ The `<chat>` argument accepts:
 - a chat `id` as printed by `whts chats`;
 - the phone-number JID of a chat that the store keeps under an `@lid` id, when
   `LID.sqlite` maps the two;
-- `pk:<number>` for a chat stored without a JID.
+- `pk:<number>`, the id `whts chats` prints for a chat stored without a JID or whose
+  JID another chat shares.
+
+Every `id` that `whts chats` prints opens exactly that chat. An exact id wins over a
+phone JID mapped through `LID.sqlite`.
 
 A selector that matches nothing exits 6 with `not_found`; one that matches more than one
 chat exits 6 with `ambiguous`.
@@ -127,7 +131,7 @@ same holds for `--chat` and `--out`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `id` | string | The chat JID: `12025550100@s.whatsapp.net`, `<id>@lid`, `<id>@g.us`, or `pk:<number>` when the row has no JID. Normally stable across runs, but not promised across re-links: the app has been moving direct chats from a phone JID to an `@lid` JID. |
+| `id` | string | The chat JID: `12025550100@s.whatsapp.net`, `<id>@lid`, `<id>@g.us`, or `pk:<number>` when the row has no JID or two chats share one. Normally stable across runs, but not promised across re-links: the app has been moving direct chats from a phone JID to an `@lid` JID. |
 | `phone` | string or null | For direct chats, from the JID or through `LID.sqlite`. |
 | `name` | string or null | Name as stored by the app (contact or group subject). A name that is only a phone number is `null`. |
 | `kind` | string | `direct`, `group`, `channel`, `broadcast`, `other`. Derived from the JID domain. |
@@ -145,7 +149,7 @@ same holds for `--chat` and `--out`.
 | `sender` | object or null | `null` when `from_me` is true or the sender is unknown; else a Sender. |
 | `type` | string | `text`, `image`, `video`, `audio`, `document`, `gif`, `sticker`, `contact`, `location`, `poll`, `system`, `deleted`, `unknown`. |
 | `raw_type` | integer or null | The stored type number, `null` when the store has no type column. |
-| `text` | string or null | Message text, or the caption of a media message. `null` for system rows. |
+| `text` | string or null | Message text, or the caption of an image, video or gif. `null` for system rows. |
 | `attachment` | object or null | An Attachment when the message has a media item. |
 
 `search` adds `chat_name` (string or null) after `chat_id`, so results across chats can
@@ -157,7 +161,7 @@ Sender:
 |---|---|---|
 | `id` | string or null | Sender JID: `<phone>@s.whatsapp.net` or `<id>@lid`. |
 | `phone` | string or null | When known from the JID or through `LID.sqlite`. |
-| `name` | string or null | The first real name of: the group-member contact name, the saved name of a direct chat with that JID, the push name. A "name" that is only a phone number counts as no name. |
+| `name` | string or null | The first real name of: the group-member contact name, the saved name of a direct chat with that JID, the push name. Each lookup tries the stored id first, then the same person's other identity (phone or `@lid`) through `LID.sqlite`. A "name" that is only a phone number counts as no name. |
 
 For an incoming message in a direct chat the sender is the chat itself: its `id`,
 `phone` and `name`.
@@ -166,12 +170,12 @@ For an incoming message in a direct chat the sender is the chat itself: its `id`
 
 | Field | Type | Notes |
 |---|---|---|
-| `kind` | string | `image`, `video`, `audio`, `document`, `gif`, `sticker`, `other`. |
+| `kind` | string | `image`, `video`, `audio`, `document`, `gif`, `sticker`, `other`. From the message type; for a type `whts` does not know, from the MIME type. |
 | `status` | string | `available`: a regular file inside the media root at the stored path. `pending`: no path is stored, or the file is smaller than the recorded size (not downloaded yet). `missing`: a path is stored but no file is there. `refused`: the stored path is absolute, leaves the media root, or is not a regular file. |
 | `file_name` | string or null | Base name of the stored path. Never a path. |
 | `mime_type` | string or null | When the store holds a MIME-shaped value. |
 | `size_bytes` | integer or null | Size recorded in the store. |
-| `title` | string or null | Document title, when stored. |
+| `title` | string or null | Document title, when stored. For an image, video or gif the stored caption goes to the message `text` and `title` is `null`, unless the message has both a text and a caption. |
 
 The path of a media file is deliberately not part of the record. Use `export-media` to
 get copies in a directory you choose.

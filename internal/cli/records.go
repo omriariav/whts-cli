@@ -63,7 +63,7 @@ func (m messageRow) body() string {
 		if f := str(m.Attachment.FileName); f != "" {
 			tag += " " + f
 		}
-		if m.Attachment.Status != "available" {
+		if m.Attachment.Status != "available" && m.Attachment.Status != "" {
 			tag += ", " + m.Attachment.Status
 		}
 		tag += "]"

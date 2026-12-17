@@ -278,6 +278,25 @@ func TestFinishCleanupAfterBrokenPipe(t *testing.T) {
 	}
 }
 
+// A read that fails because a signal cancelled its query is interrupted,
+// whatever error the driver returned.
+func TestFinishAfterCancellationIsInterrupted(t *testing.T) {
+	withSentinels(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, err := range []error{
+		errors.New("driver: interrupted"),
+		output.New(output.CodeIO, "cannot read or copy the database"),
+		errors.Join(errors.New("driver: interrupted"), errTestCleanup),
+	} {
+		var b bytes.Buffer
+		code := finish(ctx, output.JSONL, err, &b)
+		if code != 130 || !strings.Contains(b.String(), `"code":"interrupted"`) {
+			t.Errorf("%v: exit %d stderr %q", err, code, b.String())
+		}
+	}
+}
+
 func TestFinishJoinedSentinels(t *testing.T) {
 	withSentinels(t)
 	var b bytes.Buffer

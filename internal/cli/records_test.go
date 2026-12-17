@@ -50,12 +50,12 @@ func TestRecordJSONContract(t *testing.T) {
 			`{"id":"12025550100@s.whatsapp.net","phone":"12025550100","name":"Alex Example","kind":"direct","last_message_at":"2026-11-30T18:04:11Z","message_count":42}`},
 		{chatRow{ID: "pk:7", Kind: "other"},
 			`{"id":"pk:7","phone":null,"name":null,"kind":"other","last_message_at":null,"message_count":0}`},
-		{messageRow{ID: "1001", ChatID: "12025550101-1600000000@g.us", Time: tp("2026-11-29T07:15:00Z"),
-			Sender: &store.Sender{ID: sp("90000000000001@lid"), Name: sp("Sam Sample")}, Type: "image",
+		{messageRow{ID: "1001", ChatID: "120363000000000001@g.us", Time: tp("2026-11-29T07:15:00Z"),
+			Sender: &store.Sender{ID: sp("100000000000011@lid"), Name: sp("Sam Sample")}, Type: "image",
 			RawType: ip(1), Text: sp("look"), Attachment: &store.Attachment{Kind: "image", Status: "pending",
 				FileName: sp("photo.jpg"), MIMEType: sp("image/jpeg"), SizeBytes: ip(2048)}},
-			`{"id":"1001","chat_id":"12025550101-1600000000@g.us","time":"2026-11-29T07:15:00Z","from_me":false,` +
-				`"sender":{"id":"90000000000001@lid","phone":null,"name":"Sam Sample"},"type":"image","raw_type":1,"text":"look",` +
+			`{"id":"1001","chat_id":"120363000000000001@g.us","time":"2026-11-29T07:15:00Z","from_me":false,` +
+				`"sender":{"id":"100000000000011@lid","phone":null,"name":"Sam Sample"},"type":"image","raw_type":1,"text":"look",` +
 				`"attachment":{"kind":"image","status":"pending","file_name":"photo.jpg","mime_type":"image/jpeg","size_bytes":2048,"title":null}}`},
 		{messageRow{ID: "1002", ChatID: "pk:7", FromMe: true, Type: "system"},
 			`{"id":"1002","chat_id":"pk:7","time":null,"from_me":true,"sender":null,"type":"system","raw_type":null,"text":null,"attachment":null}`},
@@ -73,12 +73,12 @@ func TestChatText(t *testing.T) {
 		chatRow{ID: "12025550100@s.whatsapp.net", Name: sp("Alex Example"), Kind: "direct",
 			LastMessageAt: tp("2026-11-30T18:04:11Z"), MessageCount: 42},
 		chatRow{ID: "pk:7", Kind: "other"},
-		chatRow{ID: "12025550101-1600000000@g.us", Name: sp("Book\x1b[2J Club\nnew line"), Kind: "group", MessageCount: 1280},
+		chatRow{ID: "120363000000000001@g.us", Name: sp("Book\x1b[2J Club\nnew line"), Kind: "group", MessageCount: 1280},
 	)
 	want := "" +
 		"2026-11-30 18:04  direct     42      Alex Example  12025550100@s.whatsapp.net\n" +
 		"-  other      0       -  pk:7\n" +
-		"-  group      1280    Book\\x1b[2J Club\\nnew line  12025550101-1600000000@g.us\n"
+		"-  group      1280    Book\\x1b[2J Club\\nnew line  120363000000000001@g.us\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -93,7 +93,7 @@ func TestMessageText(t *testing.T) {
 		messageRow{Time: tp("2026-11-30T18:06:00Z"), Sender: &store.Sender{Phone: sp("12025550102")}, Type: "document",
 			Attachment: &store.Attachment{Kind: "document", Status: "available", FileName: sp("plan.pdf")}},
 		messageRow{Type: "system"},
-		messageRow{Time: tp("2026-11-30T18:07:00Z"), Sender: &store.Sender{ID: sp("90000000000001@lid")}, Type: "unknown", RawType: ip(99)},
+		messageRow{Time: tp("2026-11-30T18:07:00Z"), Sender: &store.Sender{ID: sp("100000000000011@lid")}, Type: "unknown", RawType: ip(99)},
 		messageRow{Time: tp("2026-11-30T18:08:00Z"), Sender: &store.Sender{Name: sp("שירה")}, Type: "text",
 			Text: sp("שלום 👋 \u202eevil\x07")},
 	)
@@ -102,7 +102,7 @@ func TestMessageText(t *testing.T) {
 		"2026-11-30 18:05  me  [image photo.jpg, pending] the view\n" +
 		"2026-11-30 18:06  12025550102  [document plan.pdf]\n" +
 		"-  ?  [system]\n" +
-		"2026-11-30 18:07  90000000000001@lid  [unknown type 99]\n" +
+		"2026-11-30 18:07  100000000000011@lid  [unknown type 99]\n" +
 		"2026-11-30 18:08  שירה  שלום 👋 \\u202eevil\\x07\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)

@@ -1,0 +1,125 @@
+# Keeping an AI agent out of WhatsApp's files
+
+`whts` needs Full Disk Access, and macOS grants Full Disk Access to an app, not to one
+program: every process started in that terminal app gets it. An AI agent started there
+can read the WhatsApp database directly, without `whts`, its read-only copy or its
+privacy rules.
+
+`scripts/whatsapp-guard.sh` starts a command, typically an agent, in a macOS sandbox
+that cannot read or write those files. It is a POSIX shell script for macOS with no
+dependencies.
+
+```sh
+scripts/whatsapp-guard.sh claude --model opus
+```
+
+Everything after the command name is passed to it unchanged, and so are its input,
+terminal and exit code. Every process the agent starts inherits the sandbox.
+
+## What it blocks
+
+Reading and writing, including listing a folder or reading a file's details:
+
+- `~/Library/Group Containers/group.net.whatsapp.*`
+- `~/Library/Containers/net.whatsapp.*`
+- any folder named `whts-snapshot-<uid>-*`, wherever it is: the private copies of the
+  database that a `whts` running outside the guard makes for the length of one run.
+  `<uid>` is your user id.
+
+Symlinks in `HOME` are resolved, and a WhatsApp entry that is a symlink to a folder
+elsewhere is blocked there too. Folders created after the agent starts are covered.
+Everything else is allowed.
+
+Inside the guard, `whts` itself cannot read the WhatsApp folder and reports
+`no_access` (exit 3). Its hint about Full Disk Access does not apply there: run `whts`
+outside the guard.
+
+### Terminal control
+
+An agent could ask its terminal server to open a new pane, and a new pane is not
+guarded. When `TMUX` or `REX_SERVER` is set, the guard blocks connecting to that
+socket, so the agent cannot drive tmux or Rex. `--allow-terminal-control` turns this
+off. Other ways to control a terminal, such as another tmux socket, AppleScript, or
+another terminal app's remote control, are not covered.
+
+## It fails closed
+
+Before the command starts, inside the same sandbox and the same process that becomes
+the command, the guard checks that every WhatsApp folder that exists cannot be
+listed, and that a new folder with a `whts` snapshot name cannot be made. The listing
+goes to `/dev/null`, so nothing is printed. If a check fails, `sandbox-exec` is
+missing, or this is not macOS, the guard prints one line and starts nothing. A HOME
+without WhatsApp folders is fine.
+
+Messages never contain paths or arguments.
+
+| Exit | Meaning |
+| --- | --- |
+| the command's own | the command ran |
+| 2 | usage error, or the command is Codex (see below) |
+| 125 | the guard could not be set up; nothing was started |
+| 127 | the command was not found; nothing was started |
+
+`HOME` must be an absolute path to a folder that exists. If `REX_SERVER` is set to
+something other than a `unix://` socket, the guard refuses to start rather than leave
+it open; use `--allow-terminal-control` to accept that.
+
+## Agents with their own sandbox
+
+macOS cannot start a sandbox inside another one. A command that tries fails with
+`sandbox_apply: Operation not permitted`.
+
+**Codex** runs each of its commands in its own sandbox, so every command would fail.
+The guard refuses to start `codex`. Give Codex a permission profile with the same
+denials instead, in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
+
+```toml
+default_permissions = "no-whatsapp"
+
+[permissions.no-whatsapp.filesystem]
+":root" = "read"
+":workspace_roots" = "write"
+":tmpdir" = "write"
+"~/Library/Group Containers/group.net.whatsapp.*" = "deny"
+"~/Library/Group Containers/group.net.whatsapp.*/**" = "deny"
+"~/Library/Containers/net.whatsapp.*" = "deny"
+"~/Library/Containers/net.whatsapp.*/**" = "deny"
+"/private/var/folders/*/*/T/whts-snapshot-*" = "deny"
+"/private/var/folders/*/*/T/whts-snapshot-*/**" = "deny"
+```
+
+Each folder needs both lines. The first blocks the folder itself, the second
+everything in it. With only the second, the folder can still be listed. A deny rule
+wins over a write rule. The last two lines cover `whts` copies in the usual
+per-user temporary folder only.
+
+Check the profile before relying on it. This should fail with
+`Operation not permitted`:
+
+```sh
+codex sandbox -- /bin/ls ~/Library/Group\ Containers/group.net.whatsapp.WhatsApp.shared >/dev/null
+```
+
+Start Codex without `--sandbox` (`-s`) and never with
+`--dangerously-bypass-approvals-and-sandbox`, so the profile applies. These lines
+were checked with codex-cli 0.177.4 against invented folders. A later Codex may
+change the format, and Codex does not warn about a line it does not understand.
+
+**Claude Code** with its own sandbox turned on has the same problem inside the guard:
+its sandboxed commands fail. Turn its sandbox off for a session that runs inside the
+guard.
+
+## Limits
+
+- It stops accidents and ordinary snooping, not a determined agent. The agent could
+  ask another app to read the files for it, for example by opening a new terminal
+  window or using AppleScript, and that app is not guarded.
+- Apple marks `sandbox-exec` as deprecated. It works on macOS 26, and the
+  guard refuses to start if it is missing or the check above fails.
+- Only the folders above are covered. Backups, Time Machine, files you exported with
+  `whts export-media`, and any other copy are readable.
+- Only the WhatsApp folders under `HOME` as it is set when the guard starts are
+  covered.
+- Removing Full Disk Access from the terminal app is stronger: it applies to every
+  process, with no sandbox involved. `whts` then needs Full Disk Access from another
+  app.

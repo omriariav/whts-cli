@@ -5,6 +5,17 @@ All notable changes to `whts` are listed here. The format follows
 [Semantic Versioning](https://semver.org/). The output contract is versioned separately
 by `schema_version` (see [docs/output.md](docs/output.md)).
 
+## [Unreleased]
+
+### Added
+
+- `scripts/whatsapp-guard.sh`: starts a command, such as an AI agent, in a macOS
+  sandbox that cannot read or write WhatsApp's folders or the private copies `whts`
+  makes, and that cannot drive the tmux or Rex terminal it runs in. It checks the
+  sandbox before starting anything and refuses to start Codex, which needs its own
+  sandbox. See [docs/guard.md](docs/guard.md), which also has a Codex permission
+  profile with the same denials.
+
 ## [0.1.0] - 2026-12-17
 
 First release: a read-only command-line reader for the WhatsApp Desktop database on
@@ -37,4 +48,5 @@ macOS. Not affiliated with WhatsApp or Meta.
   own and no telemetry.
 - Text output escapes terminal control characters, including bidi overrides.
 
+[Unreleased]: https://github.com/omriariav/whts-cli/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/omriariav/whts-cli/releases/tag/v0.1.0

@@ -28,6 +28,7 @@ fmt-check:
 
 lint:
 	golangci-lint run
+	shellcheck scripts/*.sh
 
 tidy-check:
 	$(GO) mod tidy -diff

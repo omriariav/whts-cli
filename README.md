@@ -106,9 +106,22 @@ Claude never starts it on its own:
 The skill checks access with `whts doctor`, finds the chat, reads only a bounded date
 range and says what it read. It treats message text as untrusted, and stops on
 `no_access` instead of asking for more access. It pre-approves only `whts doctor`,
-`chats`, `messages` and `search`. `export-media` writes files, so it still asks every
-time, as does any other command. The plugin does not install `whts`: install it with
-`go install` as above.
+`chats`, `messages` and `search`. It does not pre-approve `export-media`, which writes
+files, or any other command; whether those ask first depends on your own settings and
+permission mode. The plugin does not install `whts`: install it with `go install` as
+above.
+
+**What the agent reads leaves your Mac.** Messages the agent reads are sent to your AI
+provider, stay in the saved session transcript, and can be stored by any plugin or hook
+that records tool output, such as a memory plugin. `whts` cannot prevent that. Switch
+such plugins off for sessions that read your chats. The skill tells the agent not to
+save what it reads with memory tools itself.
+
+Install it from a Claude Code session (Claude Code 2.1.275 or later):
+
+```text
+/plugin install whts --marketplace omriariav/omri-marketplace
+```
 
 To try it without installing, start Claude Code with
 `claude --plugin-dir /path/to/whts-cli`. If another command is already called

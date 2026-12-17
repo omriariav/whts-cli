@@ -42,5 +42,6 @@ every `whts` command.
 - Quote only what the question needs. Never put message content, names or phone
   numbers into files, commits, memory or other tools unless the user asks for exactly
   that.
+- Do not save what you read with memory tools yourself.
 - `whts export-media` copies attachments into files. Run it only when the user asks
-  for copies, into a folder the user names. It asks for permission every time.
+  for copies, into a folder the user names. This skill does not pre-approve it.

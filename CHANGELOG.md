@@ -7,14 +7,24 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 ### Added
 
 - A Claude Code plugin in this repository (`.claude-plugin/plugin.json`) with one
   skill, `/whts` (also `/whts:whts`). Only the user starts it. It checks access, finds
-  the chat and reads a bounded range, treats message text as untrusted, and stops on
-  `no_access`. It pre-approves only `whts doctor`, `chats`, `messages` and `search`;
-  `export-media` keeps its prompt. The guard script ships with it, but its path changes
-  with each plugin version: [docs/guard.md](docs/guard.md) says to copy it.
+  the chat and reads a bounded range, treats message text as untrusted, does not save
+  what it reads with memory tools, and stops on `no_access`. It pre-approves only
+  `whts doctor`, `chats`, `messages` and `search`, and not `export-media`. The guard
+  script ships with it, but its path changes with each plugin version:
+  [docs/guard.md](docs/guard.md) says to copy it.
+- The README and [docs/agents.md](docs/agents.md) say that what an agent reads goes to
+  the AI provider, stays in the session transcript, and can be stored by plugins or
+  hooks that record tool output.
+
+### Fixed
+
+- A guard test ran its steps in random order and could fail.
 
 ## [0.2.0] - 2026-12-17
 
@@ -67,6 +77,7 @@ macOS. Not affiliated with WhatsApp or Meta.
   own and no telemetry.
 - Text output escapes terminal control characters, including bidi overrides.
 
-[Unreleased]: https://github.com/omriariav/whts-cli/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/omriariav/whts-cli/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/omriariav/whts-cli/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/omriariav/whts-cli/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/omriariav/whts-cli/releases/tag/v0.1.0

@@ -11,9 +11,9 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 - `scripts/whatsapp-guard.sh`: starts a command, such as an AI agent, in a macOS
   sandbox that cannot read or write WhatsApp's folders or the private copies `whts`
-  makes, and that cannot drive the tmux or Rex terminal it runs in. It checks the
-  sandbox before starting anything and refuses to start Codex, which needs its own
-  sandbox. See [docs/guard.md](docs/guard.md), which also has a Codex permission
+  makes, cannot move the folders that hold them, and cannot drive the tmux or Rex
+  terminal it runs in. It smoke-tests the sandbox before starting anything and
+  refuses to start Codex, which needs its own sandbox. See [docs/guard.md](docs/guard.md), which also has a Codex permission
   profile with the same denials.
 
 ## [0.1.0] - 2026-12-17

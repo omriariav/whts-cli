@@ -22,12 +22,20 @@ Reading and writing, including listing a folder or reading a file's details:
 
 - `~/Library/Group Containers/group.net.whatsapp.*`
 - `~/Library/Containers/net.whatsapp.*`
-- any folder named `whts-snapshot-<uid>-*`, wherever it is: the private copies of the
+- anything named `whts-snapshot-<uid>-*`, wherever it is: the private copies of the
   database that a `whts` running outside the guard makes for the length of one run.
-  `<uid>` is your user id.
+  `<uid>` is your user id. An ordinary file or folder with such a name is blocked too.
 
 Symlinks in `HOME` are resolved, and a WhatsApp entry that is a symlink to a folder
 elsewhere is blocked there too. Folders created after the agent starts are covered.
+
+The rules go by path, so the folders above a blocked place are held in place: `Group
+Containers`, `Containers`, `Library`, `HOME` and every folder up to `/` cannot be
+renamed, swapped or removed, in any letter case. One of them that does not exist yet
+is held once it is made, and cannot be made as a symlink. The same holds above the
+target of a symlinked WhatsApp entry and above a blocked terminal socket. Files and
+other folders inside them work as usual.
+
 Everything else is allowed.
 
 Inside the guard, `whts` itself cannot read the WhatsApp folder and reports
@@ -44,12 +52,23 @@ another terminal app's remote control, are not covered.
 
 ## It fails closed
 
-Before the command starts, inside the same sandbox and the same process that becomes
-the command, the guard checks that every WhatsApp folder that exists cannot be
-listed, and that a new folder with a `whts` snapshot name cannot be made. The listing
-goes to `/dev/null`, so nothing is printed. If a check fails, `sandbox-exec` is
-missing, or this is not macOS, the guard prints one line and starts nothing. A HOME
-without WhatsApp folders is fine.
+Before the command starts, the guard runs a smoke test with the same profile and
+parameters as the command, in a separate process:
+
+- every WhatsApp folder that exists must fail to list (the listing goes to
+  `/dev/null`, so nothing is printed);
+- a probe folder of its own in `TMPDIR`, under the same rule as the folders above a
+  WhatsApp folder, must fail to rename;
+- a probe with a `whts` snapshot name must fail to be made.
+
+The probes are removed afterwards; no real folder is ever renamed to test the rule. If
+a check fails, `sandbox-exec` is missing or cannot start, or this is not macOS, the
+guard prints one line and starts nothing. A HOME without WhatsApp folders is fine.
+
+The smoke test does not prove every rule. A listing also fails when the terminal app
+has no access to the folder at all, so a passing listing check alone does not show the
+folder rule is in effect. The rename and snapshot probes show that the sandbox applies
+the profile; the tests in `scripts/guard_test.go` check each rule directly.
 
 Messages never contain paths or arguments.
 
@@ -57,7 +76,7 @@ Messages never contain paths or arguments.
 | --- | --- |
 | the command's own | the command ran |
 | 2 | usage error, or the command is Codex (see below) |
-| 125 | the guard could not be set up; nothing was started |
+| 125 | the guard could not be set up, for example inside another sandbox; nothing was started |
 | 127 | the command was not found; nothing was started |
 
 `HOME` must be an absolute path to a folder that exists. If `REX_SERVER` is set to
@@ -67,7 +86,8 @@ it open; use `--allow-terminal-control` to accept that.
 ## Agents with their own sandbox
 
 macOS cannot start a sandbox inside another one. A command that tries fails with
-`sandbox_apply: Operation not permitted`.
+`sandbox_apply: Operation not permitted`. For the same reason the guard itself cannot
+start inside an agent's sandbox: it says so and exits 125.
 
 **Codex** runs each of its commands in its own sandbox, so every command would fail.
 The guard refuses to start `codex`. Give Codex a permission profile with the same
@@ -92,6 +112,11 @@ Each folder needs both lines. The first blocks the folder itself, the second
 everything in it. With only the second, the folder can still be listed. A deny rule
 wins over a write rule. The last two lines cover `whts` copies in the usual
 per-user temporary folder only.
+
+The profile covers files only. It has no rule for terminal sockets, so a Codex session
+can still drive tmux or Rex if they run there. Renaming a folder above a blocked one
+(`Group Containers`, `Library` or `HOME`, in any letter case) was refused in the same
+checks, with Codex started in `HOME` and in the folder above it.
 
 Check the profile before relying on it. This should fail with
 `Operation not permitted`:

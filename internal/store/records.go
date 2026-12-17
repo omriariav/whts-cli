@@ -140,7 +140,7 @@ func attachment(r messageRow, kind string) *Attachment {
 	}
 	if a.StoredPath != "" {
 		base := path.Base(strings.ReplaceAll(a.StoredPath, `\`, "/"))
-		if base != "." && base != ".." && base != "/" {
+		if base != "." && base != ".." && base != "/" && strings.IndexFunc(base, unicode.IsControl) == -1 {
 			a.FileName = nonempty(base)
 		}
 	}

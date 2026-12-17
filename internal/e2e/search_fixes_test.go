@@ -6,7 +6,8 @@ package e2e
 //  1. Text, or an image caption, with a NUL byte before the query is found by search,
 //     counts for --max and truncated, and equals the messages record.
 //  2. BLOB-typed text is found the same way. Bytes that are not valid UTF-8 never
-//     match, and searching for U+FFFD does not find them.
+//     match anything, so searching for U+FFFD does not find them; the valid text
+//     around them is still found, and a query that spans a bad byte does not match.
 //  3. A stored date outside the printable years prints time null and behaves as null:
 //     last in chats and search, first in messages, never in --since, --until or --days.
 //  4. A group sender known only by an @lid id gets the saved name of the direct chat
@@ -92,7 +93,8 @@ func oddTextSpec() fixture.Spec {
 		b(8, "blob\x00needle"),
 		b(9, "BLOB NEEDLE upper"),
 		{Blob: []byte("caption\x00needle in a blob"), Date: mins(10), Type: fixture.TypeImage, Sender: jidOddText, Media: photo("b.jpg")},
-		// Bytes that are not UTF-8: stored as text, and as a BLOB. Never found.
+		// Bytes that are not UTF-8: stored as text, and as a BLOB. The readable text
+		// around them is found; the bytes themselves match nothing.
 		m(11, "bad needle \xff text"),
 		b(12, "bad blob needle \xff\xfe"),
 		// A real U+FFFD is valid text.
@@ -113,6 +115,8 @@ func oddTextSpec() fixture.Spec {
 // What "needle" finds, newest first.
 var oddNeedleHits = []string{
 	"real \ufffd char needle",
+	"bad blob needle \ufffd\ufffd", // messages prints each bad byte as U+FFFD
+	"bad needle \ufffd text",
 	"caption\x00needle in a blob",
 	"BLOB NEEDLE upper",
 	"blob\x00needle",
@@ -126,7 +130,7 @@ var oddNeedleHits = []string{
 	"undated\x00needle",
 }
 
-// The calm row is at minute 12, between the invalid BLOB and the U+FFFD row.
+// The calm row is at minute 12 like the invalid BLOB, and has the higher id, so it is first of the two.
 func withCalm(hits []string) []string {
 	out := slices.Clone(hits)
 	return slices.Insert(out, 1, "calm needle elsewhere")
@@ -149,12 +153,15 @@ func TestSearchFindsNULAndBlobText(t *testing.T) {
 		{"a query does not skip a NUL", "needle split", nil},
 		{"a NUL after the query", "needle then", []string{"needle then\x00 a NUL"}},
 		{"a caption with a NUL", "needle caption", []string{"cap\x00needle caption"}},
-		{"a BLOB", "blob needle", []string{"BLOB NEEDLE upper", "blob needle"}},
+		{"a BLOB", "blob needle", []string{"bad blob needle \ufffd\ufffd", "BLOB NEEDLE upper", "blob needle"}},
 		{"a BLOB caption", "needle in a blob", []string{"caption\x00needle in a blob"}},
 		{"upper case in a BLOB", "blob needle upper", []string{"BLOB NEEDLE upper"}},
-		{"bytes that are not UTF-8 never match, in text", "bad needle", nil},
-		{"nor in a BLOB", "bad blob", nil},
-		{"nor by the valid part after them", "text", nil},
+		{"text around a bad byte is found, stored as text", "bad needle", []string{"bad needle \ufffd text"}},
+		{"the part after it", "text", []string{"bad needle \ufffd text"}},
+		{"stored as a BLOB", "bad blob", []string{"bad blob needle \ufffd\ufffd"}},
+		{"a query that spans the bad byte matches nothing", "needle \ufffd text", nil},
+		{"nor in a BLOB", "blob needle \ufffd", nil},
+		{"nor with both bytes", "needle \ufffd\ufffd", nil},
 		{"U+FFFD finds only a real one", "\ufffd", []string{"real \ufffd char needle"}},
 		{"a real U+FFFD with its neighbours", "real \ufffd char", []string{"real \ufffd char needle"}},
 		{"system rows print no text", "sys", nil},

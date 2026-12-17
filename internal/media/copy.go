@@ -53,7 +53,7 @@ func (d *Destination) Copy(ctx context.Context, storedPath string, size *int64) 
 	if size != nil && info.Size < *size {
 		return Result{Status: Pending}, nil
 	}
-	if err := outsideSource(d.dir, d.source); err != nil {
+	if err := outsideProtected(d.dir, d.protected); err != nil {
 		return Result{}, err
 	}
 	return d.install(ctx, src, info, safeName(storedPath))
@@ -137,7 +137,7 @@ func (d *Destination) install(ctx context.Context, src *os.File, info unix.Stat_
 	defer func() {
 		if temp != "" {
 			if e := retryInterrupted(func() error { return unix.Unlinkat(d.dir, temp, 0) }); e != nil && !errors.Is(e, unix.ENOENT) {
-				err = errors.Join(err, ErrIO)
+				err = errors.Join(err, ErrOutput)
 			}
 		}
 	}()
@@ -149,7 +149,9 @@ func (d *Destination) install(ctx context.Context, src *os.File, info unix.Stat_
 		existing, st, lookupErr := openRegular(d.dir, name)
 		if lookupErr == nil {
 			equal, err := sameContent(ctx, src, info, existing, st)
-			_ = existing.Close()
+			if existing.Close() != nil {
+				err = errors.Join(err, ErrOutput)
+			}
 			if err != nil {
 				return Result{}, err
 			}
@@ -162,13 +164,13 @@ func (d *Destination) install(ctx context.Context, src *os.File, info unix.Stat_
 			continue // a link, directory or other occupied name
 		}
 		if !errors.Is(lookupErr, unix.ENOENT) {
-			return Result{}, ErrIO
+			return Result{}, ErrOutput
 		}
 		if temp == "" {
 			filename := ".whts-" + rand.Text()
 			fd, e := openAt(d.dir, filename, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
 			if e != nil {
-				return Result{}, ErrIO
+				return Result{}, ErrOutput
 			}
 			temp = filename
 			if err := stage(ctx, src, info.Size, os.NewFile(uintptr(fd), "temporary")); err != nil {
@@ -185,17 +187,21 @@ func (d *Destination) install(ctx context.Context, src *os.File, info unix.Stat_
 		if current.Size != info.Size || current.Mtim != info.Mtim {
 			return Result{Status: Pending}, nil
 		}
-		if err := outsideSource(d.dir, d.source); err != nil {
+		if err := outsideProtected(d.dir, d.protected); err != nil {
 			return Result{}, err
 		}
-		err = retryInterrupted(func() error { return publish(d.dir, temp, name) })
+		err = retryInterrupted(func() error { return d.publish(d.dir, temp, name) })
 		if errors.Is(err, unix.EEXIST) {
 			// A concurrent exporter won the rename. Compare its bytes too.
 			n--
 			continue
 		}
+		// Never degrade to a replacing rename on unsupported volumes.
+		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
+			return Result{}, ErrDestination
+		}
 		if err != nil {
-			return Result{}, ErrIO
+			return Result{}, ErrOutput
 		}
 		temp = ""
 		return d.result(Copied, name, info.Size), nil
@@ -216,7 +222,7 @@ func sameContent(ctx context.Context, src *os.File, a unix.Stat_t, other *os.Fil
 			return false, ErrIO
 		}
 		if _, err := other.ReadAt(right[:n], offset); err != nil {
-			return false, ErrIO
+			return false, ErrOutput
 		}
 		if !bytes.Equal(left[:n], right[:n]) {
 			return false, nil
@@ -228,8 +234,8 @@ func sameContent(ctx context.Context, src *os.File, a unix.Stat_t, other *os.Fil
 
 func stage(ctx context.Context, src io.Reader, size int64, dst *os.File) (err error) {
 	defer func() {
-		if closeErr := dst.Close(); closeErr != nil && err == nil {
-			err = ErrIO
+		if closeErr := dst.Close(); closeErr != nil {
+			err = errors.Join(err, ErrOutput)
 		}
 	}()
 	var buf [64 * 1024]byte
@@ -242,7 +248,7 @@ func stage(ctx context.Context, src io.Reader, size int64, dst *os.File) (err er
 			return ErrIO
 		}
 		if _, err := dst.Write(buf[:n]); err != nil {
-			return ErrIO
+			return ErrOutput
 		}
 		size -= int64(n)
 	}

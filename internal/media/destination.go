@@ -11,20 +11,22 @@ import (
 
 var (
 	ErrDestination = errors.New("cannot use the output directory")
+	ErrOutput      = errors.New("cannot write to the --out directory")
 	ErrIO          = errors.New("media I/O error")
 )
 
 // Destination holds both directories open for an export. All source lookups
 // and destination writes are relative to these descriptors.
 type Destination struct {
-	db, dir int
-	out     string
-	source  unix.Stat_t
+	db, dir   int
+	out       string
+	protected []unix.Stat_t
+	publish   func(int, string, string) error
 }
 
 // WithDestination validates the resolved destination before allowing writes.
 // The directory handles are valid only during fn. Its errors pass through.
-func WithDestination(ctx context.Context, dbDir, out string, fn func(*Destination) error) error {
+func WithDestination(ctx context.Context, dbDir, out string, protectedDirs []string, fn func(*Destination) error) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -40,18 +42,39 @@ func WithDestination(ctx context.Context, dbDir, out string, fn func(*Destinatio
 	if err != nil {
 		return ErrIO
 	}
-	dir, err := outputDir(ctx, out, source)
+	// The selected database might itself be a copy. Protect the caller's
+	// additional roots even when they are reached through a different name.
+	protected := []unix.Stat_t{source}
+	for _, root := range protectedDirs {
+		var st unix.Stat_t
+		err := retryInterrupted(func() error { return unix.Stat(root, &st) })
+		if errors.Is(err, unix.ENOENT) {
+			// A dangling link exists, but its target cannot be identified.
+			if errors.Is(retryInterrupted(func() error { return unix.Lstat(root, &st) }), unix.ENOENT) {
+				continue
+			}
+		}
+		if err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+			return ErrDestination
+		}
+		protected = append(protected, st)
+	}
+	dir, err := outputDir(ctx, out, protected)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = unix.Close(dir) }()
-	if err := outsideSource(dir, source); err != nil {
+	defer func() {
+		if unix.Close(dir) != nil {
+			err = errors.Join(err, ErrOutput)
+		}
+	}()
+	if err := outsideProtected(dir, protected); err != nil {
 		return err
 	}
-	return fn(&Destination{db: db, dir: dir, out: out, source: source})
+	return fn(&Destination{db: db, dir: dir, out: out, protected: protected, publish: publish})
 }
 
-func outputDir(ctx context.Context, out string, source unix.Stat_t) (int, error) {
+func outputDir(ctx context.Context, out string, protected []unix.Stat_t) (int, error) {
 	fd, err := openDirectory(out)
 	if err == nil {
 		return fd, nil
@@ -71,10 +94,10 @@ func outputDir(ctx context.Context, out string, source unix.Stat_t) (int, error)
 	}
 	base, err := openDirectory(parent)
 	if err != nil {
-		return -1, destinationError(err)
+		return -1, ErrDestination
 	}
 	defer func() { _ = unix.Close(base) }()
-	if err := outsideSource(base, source); err != nil {
+	if err := outsideProtected(base, protected); err != nil {
 		return -1, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -96,7 +119,7 @@ func destinationError(err error) error {
 	case errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.ENOENT), errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENAMETOOLONG):
 		return ErrDestination
 	default:
-		return ErrIO
+		return ErrOutput
 	}
 }
 
@@ -110,10 +133,10 @@ func sameFile(a, b unix.Stat_t) bool { return a.Dev == b.Dev && a.Ino == b.Ino }
 
 // Compare filesystem identities all the way to the root. Path prefixes
 // cannot distinguish aliases on case-insensitive filesystems.
-func outsideSource(dir int, source unix.Stat_t) error {
+func outsideProtected(dir int, protected []unix.Stat_t) error {
 	current, err := statFD(dir)
 	if err != nil {
-		return ErrIO
+		return ErrDestination
 	}
 	fd := dir
 	defer func() {
@@ -122,12 +145,14 @@ func outsideSource(dir int, source unix.Stat_t) error {
 		}
 	}()
 	for {
-		if sameFile(current, source) {
-			return ErrDestination
+		for _, root := range protected {
+			if sameFile(current, root) {
+				return ErrDestination
+			}
 		}
 		parent, err := openAt(fd, "..", dirFlags, 0)
 		if err != nil {
-			return ErrIO
+			return ErrDestination
 		}
 		if fd != dir {
 			_ = unix.Close(fd)
@@ -135,7 +160,7 @@ func outsideSource(dir int, source unix.Stat_t) error {
 		fd = parent
 		next, err := statFD(fd)
 		if err != nil {
-			return ErrIO
+			return ErrDestination
 		}
 		if sameFile(current, next) {
 			return nil

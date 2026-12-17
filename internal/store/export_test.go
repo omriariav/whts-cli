@@ -193,3 +193,49 @@ func TestExportRelativeAndSanitized(t *testing.T) {
 		}
 	})
 }
+
+func TestExportProtectsAdditionalDirectories(t *testing.T) {
+	other := fixture.Build(t, fixture.Standard())
+	second := t.TempDir()
+	base := t.TempDir()
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(other.MediaRoot(), alias); err != nil {
+		t.Fatal(err)
+	}
+	before := e2e.Record(t, other.Dir)
+	filter := ExportFilter{ProtectedDirs: []string{filepath.Join(base, "absent"), second, other.Dir}}
+	readFixture(t, fixture.Standard(), func(s *Store) {
+		for _, out := range []string{other.Dir, other.MediaRoot(), alias, filepath.Join(alias, "new"), second, filepath.Join(second, "new")} {
+			err := s.ExportMedia(t.Context(), "3", out, filter, func(ExportResult) error { t.Fatal("wrote to protected folder"); return nil })
+			if !errors.Is(err, ErrDestination) {
+				t.Fatal("unprotected destination")
+			}
+		}
+		r := export(t, s, "3", filepath.Join(base, "safe"), filter)
+		if len(r) != 1 || r[0].Status != media.Copied {
+			t.Fatal("missing optional root blocked safe export")
+		}
+	})
+	e2e.AssertSame(t, other.Dir, before)
+	entries, err := os.ReadDir(second)
+	if err != nil || len(entries) != 0 {
+		t.Fatal("created a directory in the second protected root")
+	}
+}
+
+func TestExportOutputError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can bypass permissions")
+	}
+	out := t.TempDir()
+	if err := os.Chmod(out, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(out, 0700) })
+	readFixture(t, fixture.Standard(), func(s *Store) {
+		err := s.ExportMedia(t.Context(), "3", out, ExportFilter{}, func(ExportResult) error { t.Fatal("unexpected result"); return nil })
+		if !errors.Is(err, ErrOutput) || err.Error() != "cannot write to the --out directory" {
+			t.Fatalf("output error: %v", err)
+		}
+	})
+}

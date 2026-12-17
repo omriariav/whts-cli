@@ -14,11 +14,14 @@ import (
 
 var (
 	ErrDestination = media.ErrDestination
+	ErrOutput      = media.ErrOutput
 	decimalID      = regexp.MustCompile(`^[0-9]+$`)
 )
 
 type ExportFilter struct {
 	Since, Until *time.Time
+	// ProtectedDirs adds application directories to the automatically protected database directory.
+	ProtectedDirs []string
 }
 
 type ExportResult struct {
@@ -37,7 +40,7 @@ func (s *Store) ExportMedia(ctx context.Context, selector, out string, f ExportF
 	if err != nil {
 		return err
 	}
-	err = media.WithDestination(ctx, s.dir, out, func(dst *media.Destination) error {
+	err = media.WithDestination(ctx, s.dir, out, f.ProtectedDirs, func(dst *media.Destination) error {
 		if !s.schema.has("ZWAMESSAGE", "ZMEDIAITEM") || !s.schema.has("ZWAMEDIAITEM", "Z_PK") {
 			return nil
 		}
@@ -66,6 +69,9 @@ func (s *Store) ExportMedia(ctx context.Context, selector, out string, f ExportF
 		})
 	})
 	if errors.Is(err, media.ErrIO) {
+		if errors.Is(err, ErrOutput) {
+			return errors.Join(snapshot.ErrIO, ErrOutput, ctx.Err())
+		}
 		if ctx.Err() != nil {
 			return errors.Join(ctx.Err(), snapshot.ErrIO)
 		}

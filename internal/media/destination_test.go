@@ -30,7 +30,7 @@ func TestDestinationGuard(t *testing.T) {
 	paths = append(paths, linked+"/../new")
 	before := e2e.Record(t, base)
 	for _, out := range paths {
-		err := WithDestination(t.Context(), alias, out, func(*Destination) error { t.Fatal("unsafe destination accepted"); return nil })
+		err := WithDestination(t.Context(), alias, out, nil, func(*Destination) error { t.Fatal("unsafe destination accepted"); return nil })
 		if !errors.Is(err, ErrDestination) || strings.Contains(err.Error(), base) {
 			t.Fatalf("destination error: %v", err)
 		}
@@ -45,7 +45,7 @@ func TestOutputDirectory(t *testing.T) {
 	must(t, os.Symlink(base, alias))
 	sentinel := errors.New("stop")
 	for _, out := range []string{base, alias, alias + "/new/", alias + "/new"} {
-		err := WithDestination(t.Context(), db, out, func(*Destination) error { return sentinel })
+		err := WithDestination(t.Context(), db, out, nil, func(*Destination) error { return sentinel })
 		if !errors.Is(err, sentinel) {
 			t.Fatal(err)
 		}
@@ -57,11 +57,35 @@ func TestOutputDirectory(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err = WithDestination(ctx, db, alias+"/cancelled", func(*Destination) error { return nil })
+	err = WithDestination(ctx, db, alias+"/cancelled", nil, func(*Destination) error { return nil })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(base, "cancelled")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("created a directory after cancellation")
+	}
+}
+
+func TestUnverifiableDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can bypass permissions")
+	}
+	db := t.TempDir()
+	parent := t.TempDir()
+	child := filepath.Join(parent, "child")
+	must(t, os.Mkdir(child, 0700))
+	defer func() { must(t, os.Chmod(parent, 0700)) }()
+	never := func(*Destination) error { t.Fatal("unverified destination accepted"); return nil }
+	must(t, os.Chmod(parent, 0100))
+	for _, out := range []string{child, filepath.Join(parent, "new")} {
+		err := WithDestination(t.Context(), db, out, nil, never)
+		if !errors.Is(err, ErrDestination) {
+			t.Fatalf("unreadable ancestor: %v", err)
+		}
+	}
+	must(t, os.Chmod(parent, 0))
+	err := WithDestination(t.Context(), db, t.TempDir(), []string{child}, never)
+	if !errors.Is(err, ErrDestination) {
+		t.Fatalf("unverifiable protected root: %v", err)
 	}
 }

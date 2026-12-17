@@ -35,7 +35,7 @@ func TestCopyCollisions(t *testing.T) {
 	must(t, unix.Mkfifo(filepath.Join(dst, "photo (3).jpg"), 0600))
 	before := e2e.Record(t, db)
 	target := filepath.Join(dst, "photo (4).jpg")
-	must(t, WithDestination(t.Context(), db, dst, func(d *Destination) error {
+	must(t, WithDestination(t.Context(), db, dst, nil, func(d *Destination) error {
 		for _, want := range []string{Copied, Exists} {
 			r, err := d.Copy(t.Context(), "photo.jpg", nil)
 			must(t, err)
@@ -67,7 +67,7 @@ func TestCopyRefusesUnsafeSources(t *testing.T) {
 	must(t, os.Symlink("photo.jpg", filepath.Join(root, "link")))
 	size := int64(9)
 	before := e2e.Record(t, db)
-	must(t, WithDestination(t.Context(), db, dst, func(d *Destination) error {
+	must(t, WithDestination(t.Context(), db, dst, nil, func(d *Destination) error {
 		for name, want := range map[string]string{"": Pending, "photo.jpg": Pending, "fifo": Refused, "link": Refused, "absent": Missing, "../bad": Refused, "nul\x00": Refused, "/bad": Refused} {
 			r, err := d.Copy(t.Context(), name, &size)
 			must(t, err)
@@ -134,7 +134,7 @@ func TestInterruptedCopy(t *testing.T) {
 					must(t, os.WriteFile(filepath.Join(dst, "photo.jpg"), []byte("winner"), 0600))
 				}
 			}}
-			err := WithDestination(ctx, db, dst, func(d *Destination) error {
+			err := WithDestination(ctx, db, dst, nil, func(d *Destination) error {
 				_, err := d.Copy(hook, "photo.jpg", nil)
 				return err
 			})
@@ -170,7 +170,7 @@ func TestInterruptedCopy(t *testing.T) {
 func TestConcurrentCopies(t *testing.T) {
 	db, _ := sourceFile(t, make([]byte, 10000))
 	dst := t.TempDir()
-	must(t, WithDestination(t.Context(), db, dst, func(d *Destination) error {
+	must(t, WithDestination(t.Context(), db, dst, nil, func(d *Destination) error {
 		var wg sync.WaitGroup
 		statuses := make(chan string, 8)
 		for range cap(statuses) {
@@ -221,7 +221,7 @@ func TestPinnedExportDirectories(t *testing.T) {
 	must(t, os.Symlink(db, selected))
 	must(t, os.Symlink(dir, out))
 	before := e2e.Record(t, db)
-	must(t, WithDestination(t.Context(), selected, out, func(d *Destination) error {
+	must(t, WithDestination(t.Context(), selected, out, nil, func(d *Destination) error {
 		// Neither link should be consulted again after validation.
 		must(t, os.Remove(out))
 		must(t, os.Symlink(root, out))
@@ -248,7 +248,7 @@ func TestDestinationMovedInsideSource(t *testing.T) {
 	db, root := sourceFile(t, []byte("original"))
 	out := filepath.Join(t.TempDir(), "output")
 	moved := filepath.Join(root, "moved")
-	err := WithDestination(t.Context(), db, out, func(d *Destination) error {
+	err := WithDestination(t.Context(), db, out, nil, func(d *Destination) error {
 		must(t, os.Rename(out, moved))
 		_, err := d.Copy(t.Context(), "photo.jpg", nil)
 		return err
@@ -266,7 +266,7 @@ func TestReadAndWritePermissions(t *testing.T) {
 	db, root := sourceFile(t, []byte("abc"))
 	leaf := filepath.Join(root, "photo.jpg")
 	out := t.TempDir()
-	must(t, WithDestination(t.Context(), db, out, func(d *Destination) error {
+	must(t, WithDestination(t.Context(), db, out, nil, func(d *Destination) error {
 		must(t, os.Chmod(leaf, 0))
 		r, err := d.Copy(t.Context(), "photo.jpg", nil)
 		if err != nil || r.Status != Refused {
@@ -276,10 +276,29 @@ func TestReadAndWritePermissions(t *testing.T) {
 		must(t, os.Chmod(out, 0500))
 		defer func() { must(t, os.Chmod(out, 0700)) }()
 		_, err = d.Copy(t.Context(), "photo.jpg", nil)
-		if !errors.Is(err, ErrIO) {
+		if !errors.Is(err, ErrOutput) {
 			t.Fatal("unwritable destination must fail")
 		}
 		return nil
 	}))
 	assertEmpty(t, out)
+}
+
+func TestPublishFailure(t *testing.T) {
+	db, _ := sourceFile(t, []byte("fixture"))
+	dst := t.TempDir()
+	for _, tc := range []struct{ cause, want error }{
+		{unix.ENOTSUP, ErrDestination}, {unix.EINVAL, ErrDestination}, {unix.ENOSYS, ErrDestination},
+		{unix.ENOSPC, ErrOutput}, {unix.EIO, ErrOutput},
+	} {
+		err := WithDestination(t.Context(), db, dst, nil, func(d *Destination) error {
+			d.publish = func(int, string, string) error { return tc.cause }
+			_, err := d.Copy(t.Context(), "photo.jpg", nil)
+			return err
+		})
+		if !errors.Is(err, tc.want) {
+			t.Errorf("publish failure %v: got %v", tc.cause, err)
+		}
+		assertEmpty(t, dst)
+	}
 }

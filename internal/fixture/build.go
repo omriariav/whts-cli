@@ -234,8 +234,15 @@ func (w *writer) insertMessage(t testing.TB, chatPK int, c Chat, m Message, pk i
 		}
 		member = id
 	}
-	w.insert(t, TMessage, row{"Z_PK": pk, "ZCHATSESSION": chatPK, "ZTEXT": nullPtr(m.Text),
-		"ZMESSAGEDATE": coreData(m.Date), "ZISFROMME": b2i(m.FromMe), "ZMESSAGETYPE": m.Type,
+	text, date := nullPtr(m.Text), coreData(m.Date)
+	if m.Blob != nil {
+		text = m.Blob
+	}
+	if m.RawDate != nil {
+		date = *m.RawDate
+	}
+	w.insert(t, TMessage, row{"Z_PK": pk, "ZCHATSESSION": chatPK, "ZTEXT": text,
+		"ZMESSAGEDATE": date, "ZISFROMME": b2i(m.FromMe), "ZMESSAGETYPE": m.Type,
 		"ZMEDIAITEM": mediaPK, "ZGROUPMEMBER": member, "ZFROMJID": nullStr(m.Sender),
 		"ZSTANZAID": nullStr(m.Stanza), "ZMESSAGESTATUS": 0})
 }

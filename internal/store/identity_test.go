@@ -67,3 +67,38 @@ func TestAlternateIdentityNames(t *testing.T) {
 		})
 	}
 }
+
+func TestSenderPhoneDomains(t *testing.T) {
+	const lid, phone, legacy = fixture.JIDDaveLID, fixture.PhoneDave + "@s.whatsapp.net", fixture.PhoneDave + "@c.us"
+	for _, tc := range []struct {
+		test, saved, other, exact, push, otherPush, want string
+	}{
+		{test: "legacy saved", other: "Example", want: "Example"},
+		{test: "same name", saved: "Example", other: "Example", want: "Example"},
+		{test: "conflicting saved", saved: "One", other: "Two", push: "Fallback"},
+		{test: "exact wins", saved: "One", other: "Two", exact: "Exact", want: "Exact"},
+		{test: "legacy push", otherPush: "Example", want: "Example"},
+		{test: "conflicting push", push: "One", otherPush: "Two"},
+	} {
+		t.Run(tc.test, func(t *testing.T) {
+			spec := fixture.Spec{
+				LID: fixture.LIDPresent, LIDRows: []fixture.LIDRow{{Phone: fixture.PhoneDave, Identifier: lid}},
+				Chats: []fixture.Chat{
+					{JID: fixture.JIDGroup, Messages: []fixture.Message{{Sender: lid, Text: fixture.Ptr("needle")}}},
+					{JID: phone, Name: tc.saved}, {JID: legacy, Name: tc.other}, {JID: lid, Name: tc.exact},
+				},
+				PushNames: []fixture.PushName{{JID: phone, Name: tc.push}, {JID: legacy, Name: tc.otherPush}},
+			}
+			readFixture(t, spec, func(s *Store) {
+				m := messages(t, s, fixture.JIDGroup, MessageFilter{}, false)[0]
+				hit := search(t, s, "needle", SearchFilter{}, false)[0]
+				for _, sender := range []*Sender{m.Sender, hit.Sender} {
+					if sender == nil || !value(sender.ID, lid) || !value(sender.Phone, fixture.PhoneDave) ||
+						(tc.want == "" && sender.Name != nil) || (tc.want != "" && !value(sender.Name, tc.want)) {
+						t.Errorf("sender %+v, want name %q", sender, tc.want)
+					}
+				}
+			})
+		})
+	}
+}

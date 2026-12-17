@@ -95,13 +95,18 @@ func (s *Store) Search(ctx context.Context, query string, f SearchFilter, emit f
 // searchQuery builds the candidate query: the matching keys sorted in a
 // subquery, then joined to the full rows and their chat.
 func (s *Store) searchQuery(ctx context.Context, query string, f SearchFilter) (string, []any, error) {
-	where := []string{"m.ZTEXT LIKE ? ESCAPE '\\'"}
+	// LIKE stops at an embedded NUL and can skip BLOBs. Pass these
+	// values to the Go check, including empty BLOBs that yield captions.
+	candidate := func(col string) string {
+		return "(" + col + " LIKE ? ESCAPE '\\' OR typeof(" + col + ") = 'blob' OR instr(" + col + ", char(0)) > 0)"
+	}
+	where := []string{candidate("m.ZTEXT")}
 	pattern := "%" + likeEscape(query) + "%"
 	args := []any{pattern}
 	mediaJoin := ""
 	if s.schema.has("ZWAMESSAGE", "ZMEDIAITEM") && s.schema.has("ZWAMEDIAITEM", "Z_PK") && s.schema.has("ZWAMEDIAITEM", "ZTITLE") {
 		mediaJoin = " LEFT JOIN ZWAMEDIAITEM a ON a.Z_PK = m.ZMEDIAITEM"
-		where[0] = "(" + where[0] + " OR ((m.ZTEXT IS NULL OR m.ZTEXT = '') AND a.ZTITLE LIKE ? ESCAPE '\\'))"
+		where[0] = "(" + where[0] + " OR ((m.ZTEXT IS NULL OR m.ZTEXT = '') AND " + candidate("a.ZTITLE") + "))"
 		args = append(args, pattern)
 	}
 	if f.Chat != "" {
@@ -112,19 +117,16 @@ func (s *Store) searchQuery(ctx context.Context, query string, f SearchFilter) (
 		where = append(where, "m.ZCHATSESSION = ?")
 		args = append(args, c.pk)
 	}
-	if f.Since != nil {
-		where = append(where, "m.ZMESSAGEDATE >= ?")
-		args = append(args, coreSeconds(*f.Since))
-	}
-	if f.Until != nil {
-		where = append(where, "m.ZMESSAGEDATE < ?")
-		args = append(args, coreSeconds(*f.Until))
+	if f.Since != nil || f.Until != nil {
+		lo, hi := dateBounds(f.Since, f.Until)
+		where = append(where, "m.ZMESSAGEDATE >= ? AND m.ZMESSAGEDATE < ?")
+		args = append(args, lo, hi)
 	}
 	// LIMIT -1 keeps SQLite from flattening the sorted key list into the
 	// outer join; CROSS JOIN keeps it the outer loop.
 	keys := "SELECT m.Z_PK AS k FROM ZWAMESSAGE m" + mediaJoin +
 		" WHERE " + strings.Join(where, " AND ") +
-		" ORDER BY CAST(m.ZMESSAGEDATE AS REAL) DESC NULLS LAST, m.Z_PK DESC LIMIT -1"
+		" ORDER BY " + printableDate + " DESC NULLS LAST, m.Z_PK DESC LIMIT -1"
 	fields, joins := s.schema.messageColumns()
 	fields = append(fields, "c.Z_PK", "c.ZCONTACTJID", "c.ZPARTNERNAME")
 	q := "SELECT " + strings.Join(fields, ", ") + " FROM (" + keys + ") AS hits" +

@@ -68,6 +68,12 @@ type Message struct {
 	Member  string // JID of a group member row to link; empty for none
 	Stanza  string
 	WALOnly bool // with WALUncheckpointed, written after the last checkpoint
+	// RawDate, when set, is written to ZMESSAGEDATE as is, in Core Data seconds, and
+	// Date is ignored. For values no real clock produces: far future, far past, infinity.
+	RawDate *float64
+	// Blob, when set, is written to ZTEXT as a BLOB and Text is ignored. For text
+	// that the store holds as bytes, valid UTF-8 or not.
+	Blob []byte
 }
 
 // Chat is a ZWACHATSESSION row with its messages.

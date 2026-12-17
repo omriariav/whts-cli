@@ -95,10 +95,13 @@ const coreEpoch = 978307200
 
 // Round down only after SQLite has filtered and sorted the original values.
 func displayTime(seconds *float64) *time.Time {
-	if seconds == nil || math.IsNaN(*seconds) || *seconds < -63145526400 || *seconds >= 252423993600 {
-		return nil // outside the four-digit JSON year range
+	if seconds == nil || math.IsNaN(*seconds) || math.IsInf(*seconds, 0) {
+		return nil
 	}
 	t := time.Unix(int64(math.Floor(*seconds))+coreEpoch, 0).UTC()
+	if t.Year() < 0 || t.Year() > 9999 {
+		return nil // outside the four-digit JSON year range
+	}
 	return &t
 }
 

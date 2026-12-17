@@ -7,6 +7,15 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 ## [Unreleased]
 
+### Added
+
+- A Claude Code plugin in this repository (`.claude-plugin/plugin.json`) with one
+  skill, `/whts` (also `/whts:whts`). Only the user starts it. It checks access, finds
+  the chat and reads a bounded range, treats message text as untrusted, and stops on
+  `no_access`. It pre-approves only `whts doctor`, `chats`, `messages` and `search`;
+  `export-media` keeps its prompt. The guard script ships with it, but its path changes
+  with each plugin version: [docs/guard.md](docs/guard.md) says to copy it.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

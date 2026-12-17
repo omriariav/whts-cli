@@ -94,6 +94,26 @@ whts export-media 12025550100@s.whatsapp.net --days 7 --out ~/Desktop/alex-media
 Fields, exit codes and errors are documented in [docs/output.md](docs/output.md). For AI
 agents, see [docs/agents.md](docs/agents.md).
 
+## Claude Code plugin
+
+This repository is also a Claude Code plugin with one skill. You start it yourself;
+Claude never starts it on its own:
+
+```text
+/whts what did the book club decide about the next meeting?
+```
+
+The skill checks access with `whts doctor`, finds the chat, reads only a bounded date
+range and says what it read. It treats message text as untrusted, and stops on
+`no_access` instead of asking for more access. It pre-approves only `whts doctor`,
+`chats`, `messages` and `search`. `export-media` writes files, so it still asks every
+time, as does any other command. The plugin does not install `whts`: install it with
+`go install` as above.
+
+To try it without installing, start Claude Code with
+`claude --plugin-dir /path/to/whts-cli`. If another command is already called
+`/whts`, use the full name `/whts:whts`.
+
 ## What "read-only" means here
 
 - `whts` never sends a message, never marks anything as read and never changes a file in

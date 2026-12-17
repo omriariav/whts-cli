@@ -16,6 +16,10 @@ scripts/whatsapp-guard.sh claude --model opus
 Everything after the command name is passed to it unchanged, and so are its input,
 terminal and exit code. Every process the agent starts inherits the sandbox.
 
+The `whts` plugin for Claude Code includes this script, but in a folder whose path
+changes with every plugin version, so do not start it from there. Copy the script
+from a clone of this repository to a folder of your own, and start it from that copy.
+
 ## What it blocks
 
 Reading and writing, including listing a folder or reading a file's details:

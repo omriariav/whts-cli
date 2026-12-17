@@ -5,7 +5,7 @@ All notable changes to `whts` are listed here. The format follows
 [Semantic Versioning](https://semver.org/). The output contract is versioned separately
 by `schema_version` (see [docs/output.md](docs/output.md)).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-17
 
 First release: a read-only command-line reader for the WhatsApp Desktop database on
 macOS. Not affiliated with WhatsApp or Meta.

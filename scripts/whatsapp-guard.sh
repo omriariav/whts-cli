@@ -11,6 +11,14 @@
 
 set -u
 
+# Nothing in the environment may change what the guard runs: every program
+# it runs itself has an absolute path (PATH finds only the user's command),
+# and functions imported from the environment cannot stand in for builtins.
+# The script uses "test", never "[": bash cannot unset a function named "[".
+unset -f cd command echo printf pwd test 2>/dev/null || :
+IFS=$(printf ' \t\n.')
+IFS=${IFS%.}
+
 sandbox=/usr/bin/sandbox-exec
 
 # fail CODE MESSAGE
@@ -20,7 +28,7 @@ fail() {
 }
 
 usage() {
-	cat <<'EOF'
+	/bin/cat <<'EOF'
 usage: whatsapp-guard.sh [--allow-terminal-control] [--] command [argument ...]
 
 Starts the command in a macOS sandbox that cannot read or write WhatsApp's
@@ -36,7 +44,7 @@ EOF
 }
 
 allow_terminal=0
-while [ $# -gt 0 ]; do
+while test $# -gt 0; do
 	case $1 in
 	--allow-terminal-control)
 		allow_terminal=1
@@ -54,20 +62,20 @@ while [ $# -gt 0 ]; do
 	*) break ;;
 	esac
 done
-[ $# -gt 0 ] || fail 2 "no command given; see --help"
+test $# -gt 0 || fail 2 "no command given; see --help"
 case $1 in
 '' | -*) fail 2 "the command must be a name or a path; see --help" ;;
 esac
 
 # Codex runs every command in its own sandbox, and macOS cannot start one
 # sandbox inside another.
-name=$(printf '%s' "${1##*/}" | tr '[:upper:]' '[:lower:]')
-if [ "$name" = codex ]; then
+name=$(printf '%s' "${1##*/}" | /usr/bin/tr '[:upper:]' '[:lower:]')
+if test "$name" = codex; then
 	fail 2 "Codex cannot run inside this guard; nothing was started; docs/guard.md has a Codex permission profile instead"
 fi
 
-[ "$(uname -s 2>/dev/null)" = Darwin ] || fail 125 "this guard runs on macOS only; nothing was started"
-[ -x "$sandbox" ] || fail 125 "sandbox-exec is missing; nothing was started"
+test "$(/usr/bin/uname -s 2>/dev/null)" = Darwin || fail 125 "this guard runs on macOS only; nothing was started"
+test -x "$sandbox" || fail 125 "sandbox-exec is missing; nothing was started"
 # macOS cannot start a sandbox inside another one.
 "$sandbox" -p '(version 1) (allow default)' /usr/bin/true </dev/null >/dev/null 2>&1 ||
 	fail 125 "sandbox-exec cannot start here, possibly because this shell is already sandboxed; nothing was started"
@@ -141,32 +149,53 @@ deny_moves() {
 "
 }
 
-# protect_above DIR: deny_moves DIR and every folder above it, up to the
-# root. A folder that does not exist yet is covered once it is made.
-protect_above() {
-	above=$1
+# walk PATH: follow the absolute PATH one entry at a time, as the kernel
+# does, and deny_moves every entry on the way: each folder, each symlink and
+# every entry a symlink leads through, up from the root. Set $walked to the
+# path with every symlink resolved. A part that does not exist yet is taken
+# as named, so it is held once made and cannot be made as a symlink.
+walk() {
+	walked=/
+	todo=$1
+	links=0
+	deny_moves /
 	while :; do
-		deny_moves "$above"
-		[ "$above" != / ] || return 0
-		above=${above%/*}
-		[ -n "$above" ] || above=/
+		todo=${todo#"${todo%%[!/]*}"}
+		test -n "$todo" || return 0
+		case $todo in
+		*/*)
+			part=${todo%%/*}
+			todo=${todo#*/}
+			;;
+		*)
+			part=$todo
+			todo=
+			;;
+		esac
+		case $part in
+		.) continue ;;
+		..)
+			walked=${walked%/*}
+			walked=${walked:-/}
+			continue
+			;;
+		esac
+		entry=${walked%/}/$part
+		deny_moves "$entry"
+		if test -L "$entry"; then
+			links=$((links + 1))
+			test "$links" -le 32 || fail 125 "too many symlinks on a guarded path; nothing was started"
+			link=$(/usr/bin/readlink -- "$entry" && echo .) ||
+				fail 125 "cannot read a symlink on a guarded path; nothing was started"
+			link=${link%?.}
+			case $link in
+			/*) walked=/ ;;
+			esac
+			todo=$link/$todo
+		else
+			walked=$entry
+		fi
 	done
-}
-
-# canon PATH: set $canon to the absolute PATH with symlinks resolved in the
-# longest leading part that exists.
-canon() {
-	head=$1
-	tail=
-	until resolve "$head"; do
-		tail=/${head##*/}$tail
-		head=${head%/*}
-		[ -n "$head" ] || head=/
-	done
-	case $resolved$tail in
-	//*) canon=$tail ;;
-	*) canon=$resolved$tail ;;
-	esac
 }
 
 # The proof lists each WhatsApp folder that exists; every listing must fail.
@@ -174,23 +203,21 @@ proof_dirs=
 proof_count=0
 
 # guard_folders DIR PREFIX: deny PREFIX* in DIR, by its resolved path, and
-# keep DIR and the folders above it in place. An entry that is a symlink to
-# a folder elsewhere is denied there too, in the same way.
+# hold every entry on the way to DIR in place, symlinks included, so a later
+# session still finds the folders where they are. An entry that is a symlink
+# to a folder elsewhere is denied there too, in the same way.
 guard_folders() {
-	canon "$1"
-	dir=$canon
+	walk "$1"
+	dir=$walked
 	deny_names "$dir" "$2"
-	protect_above "$dir"
 	for entry in "$dir/$2"*; do
-		[ -e "$entry" ] || [ -L "$entry" ] || continue
+		test -e "$entry" || test -L "$entry" || continue
 		quote "$entry"
 		proof_dirs="$proof_dirs $quoted"
 		proof_count=$((proof_count + 1))
-		if [ -L "$entry" ] && resolve "$entry"; then
-			target=$resolved
-			deny_tree "$target"
-			target=${target%/*}
-			protect_above "${target:-/}"
+		if test -L "$entry"; then
+			walk "$entry"
+			deny_tree "$walked"
 		fi
 	done
 }
@@ -200,12 +227,12 @@ case ${HOME:-} in
 *) fail 125 "HOME is not set to an absolute path; nothing was started" ;;
 esac
 resolve "$HOME" || fail 125 "cannot resolve HOME; nothing was started"
-home=$resolved
-guard_folders "$home/Library/Group Containers" group.net.whatsapp.
-guard_folders "$home/Library/Containers" net.whatsapp.
+guard_folders "$HOME/Library/Group Containers" group.net.whatsapp.
+guard_folders "$HOME/Library/Containers" net.whatsapp.
 
-# Private copies made by a whts running outside the guard.
-uid=$(id -u)
+# Private copies made by a whts running outside the guard. The user id comes
+# from /usr/bin/id, never from PATH: a wrong id would leave them readable.
+uid=$(/usr/bin/id -u)
 case $uid in
 '' | *[!0-9]*) fail 125 "cannot read the user id; nothing was started" ;;
 esac
@@ -215,29 +242,23 @@ rules="$rules(deny file-read* file-write* (regex (string-append \"/whts-snapshot
 "
 
 # socket PATH: deny connecting to the socket, by its path as given and with
-# its folder resolved, and keep the socket and the folders above it in place.
+# every symlink resolved, the last part included, and hold every entry on
+# the way in place, the socket and any symlink to it included.
 socket() {
 	case $1 in
 	/*) ;;
 	*) fail 125 "the terminal socket path is not absolute; nothing was started; see --allow-terminal-control" ;;
 	esac
 	deny_socket "$1"
-	sock_dir=${1%/*}
-	canon "${sock_dir:-/}"
-	case $canon in
-	/) sock=/${1##*/} ;;
-	*) sock=$canon/${1##*/} ;;
-	esac
-	[ "$sock" = "$1" ] || deny_socket "$sock"
-	deny_moves "$sock"
-	protect_above "$canon"
+	walk "$1"
+	test "$walked" = "$1" || deny_socket "$walked"
 }
 
 # unescape URL-PATH: set $unescaped to URL-PATH with %XX escapes decoded.
 unescape() {
 	rest=$1
 	unescaped=
-	while [ -n "$rest" ]; do
+	while test -n "$rest"; do
 		case $rest in
 		%00*) fail 125 "the Rex socket path is not usable; nothing was started; see --allow-terminal-control" ;;
 		%[0-9A-Fa-f][0-9A-Fa-f]*)
@@ -256,13 +277,13 @@ unescape() {
 	done
 }
 
-if [ "$allow_terminal" = 0 ]; then
+if test "$allow_terminal" = 0; then
 	# TMUX is "socket,pid,session"; the socket path may contain commas.
-	if [ -n "${TMUX:-}" ]; then
+	if test -n "${TMUX:-}"; then
 		path=${TMUX%,*}
 		socket "${path%,*}"
 	fi
-	if [ -n "${REX_SERVER:-}" ]; then
+	if test -n "${REX_SERVER:-}"; then
 		case $REX_SERVER in
 		unix://*) ;;
 		*) fail 125 "REX_SERVER is not a unix socket; nothing was started; see --allow-terminal-control" ;;
@@ -277,13 +298,13 @@ fi
 # <uid>-probe" (not made yet) falls under the snapshot rule.
 tmp=${TMPDIR:-/tmp}
 resolve "$tmp" || fail 125 "cannot resolve the temporary folder; nothing was started"
-probe_root=$(mktemp -d "$resolved/whatsapp-guard.XXXXXX" 2>/dev/null) ||
+probe_root=$(/usr/bin/mktemp -d "$resolved/whatsapp-guard.XXXXXX" 2>/dev/null) ||
 	fail 125 "cannot use the temporary folder; nothing was started"
 cleanup() {
-	rm -rf -- "$probe_root"
+	/bin/rm -rf -- "$probe_root"
 }
 trap 'cleanup; exit 125' HUP INT TERM
-if ! resolve "$probe_root" || ! mkdir -- "$resolved/held" 2>/dev/null; then
+if ! resolve "$probe_root" || ! /bin/mkdir -- "$resolved/held" 2>/dev/null; then
 	cleanup
 	fail 125 "cannot use the temporary folder; nothing was started"
 fi
@@ -298,12 +319,13 @@ $rules"
 # The proof runs with the same profile and parameters as the command, as a
 # separate process so its probes can be removed afterwards. No WhatsApp
 # folder may be listed, "held" may not be renamed and the snapshot probe
-# may not be made. It prints nothing.
+# may not be made. It prints nothing, and its shell starts with an empty
+# environment, so nothing imported can change it.
 # shellcheck disable=SC2016 # expanded by the inner shell
 proof='
 n=$1
 shift
-while [ "$n" -gt 0 ]; do
+while test "$n" -gt 0; do
 	/bin/ls -a -- "$1" >/dev/null 2>&1 && exit 1
 	shift
 	n=$((n - 1))
@@ -313,17 +335,18 @@ done
 exit 0
 '
 (
-	# sandbox-exec -p PROFILE -D ... -- /bin/sh -c PROOF NAME COUNT DIR...
-	# HELD SNAPSHOT. $params and $proof_dirs hold quoted words only.
+	# sandbox-exec -p PROFILE -D ... -- /usr/bin/env -i /bin/sh -c PROOF
+	# NAME COUNT DIR... HELD SNAPSHOT. $params and $proof_dirs hold quoted
+	# words only.
 	eval "set -- $params --"
-	set -- "$@" /bin/sh -c "$proof" whatsapp-guard "$proof_count"
+	set -- "$@" /usr/bin/env -i /bin/sh -c "$proof" whatsapp-guard "$proof_count"
 	eval "set -- \"\$@\" $proof_dirs"
 	exec "$sandbox" -p "$profile" "$@" "$held" "$snap_probe"
 ) </dev/null >/dev/null 2>&1
 proved=$?
 cleanup
 trap - HUP INT TERM
-[ "$proved" = 0 ] || fail 125 "the sandbox check failed; nothing was started"
+test "$proved" = 0 || fail 125 "the sandbox check failed; nothing was started"
 
 # sandbox-exec -p PROFILE -D ... -- COMMAND ARGUMENT...: the command's own
 # arguments are never re-split.

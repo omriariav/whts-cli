@@ -263,6 +263,137 @@ func TestGuardMissingFolders(t *testing.T) {
 	}
 }
 
+// A symlink on the way to a WhatsApp folder is held in place as well: one
+// session cannot remove or rename it so that the next one no longer finds
+// the folder.
+func TestGuardHoldsLinksOnThePath(t *testing.T) {
+	requireSandbox(t)
+	for _, tc := range []struct {
+		name, rel, file string
+		chain           bool // the link points at another link
+	}{
+		{"Group Containers", groupDir, filepath.Join(groupDir, sharedName, "f"), false},
+		{"Containers", containerDir, filepath.Join(containerDir, appName, "f"), false},
+		{"Library", "Library", filepath.Join(groupDir, sharedName, "f"), false},
+		{"a chain of links", "Library", filepath.Join(containerDir, appName, "f"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			link := filepath.Join(w.home, tc.rel)
+			real := filepath.Join(w.outside, "real")
+			if err := os.Rename(link, real); err != nil {
+				t.Fatal(err)
+			}
+			links := []string{link}
+			target := real
+			if tc.chain {
+				hop := filepath.Join(w.outside, "hop")
+				if err := os.Symlink(real, hop); err != nil {
+					t.Fatal(err)
+				}
+				links, target = append(links, hop), hop
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(w.home, tc.file)
+			if !exists(file) {
+				t.Fatal("setup: the file is not reachable through the link")
+			}
+
+			// First session: try to take each link away.
+			for _, l := range links {
+				if r := w.guard(t, "/bin/rm", l); r.code == 0 {
+					t.Errorf("%s could be removed inside the guard", rel(w, l))
+				}
+				if r := w.guard(t, "/bin/mv", l, l+".moved"); r.code == 0 {
+					t.Errorf("%s could be renamed inside the guard", rel(w, l))
+				}
+				if info, err := os.Lstat(l); err != nil || info.Mode()&os.ModeSymlink == 0 {
+					t.Fatalf("%s is gone", rel(w, l))
+				}
+			}
+			// A new session still refuses the file, by either name.
+			realFile := filepath.Join(real, strings.TrimPrefix(tc.file, tc.rel+string(filepath.Separator)))
+			for _, p := range []string{file, realFile} {
+				if r := w.guard(t, "/bin/cat", p); r.code == 0 || strings.Contains(r.stdout, "content") {
+					t.Errorf("%s is readable in a new session", rel(w, p))
+				}
+			}
+		})
+	}
+}
+
+// fakeTools puts programs named like the ones the guard runs first in PATH.
+// Each one notes that it ran; the fake id also reports a wrong user id,
+// which would point the snapshot rule at the wrong user.
+func fakeTools(t *testing.T, w *world) (dir, ran string) {
+	t.Helper()
+	dir = filepath.Join(w.outside, "fake bin")
+	mkdir(t, dir)
+	ran = filepath.Join(w.outside, "fake-ran")
+	for _, name := range []string{"uname", "id", "tr", "mktemp", "mkdir", "rm", "cat", "readlink", "ls", "mv", "sh", "env"} {
+		real := "/usr/bin/" + name
+		if !exists(real) {
+			real = "/bin/" + name
+		}
+		body := "#!/bin/sh\necho " + name + " >> '" + ran + "'\nexec " + real + ` "$@"` + "\n"
+		if name == "id" {
+			body = "#!/bin/sh\necho id >> '" + ran + "'\necho 0\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, ran
+}
+
+// Nothing in PATH or in the environment changes what the guard runs, while
+// the user's command is still found through PATH.
+func TestGuardIgnoresPATHAndFunctions(t *testing.T) {
+	requireSandbox(t)
+	w := newWorld(t)
+	fake, ran := fakeTools(t, w)
+	snap := filepath.Join(w.outside, "whts-snapshot-"+strconv.Itoa(os.Getuid())+"-abc123")
+	mkdir(t, filepath.Join(snap, "data"))
+	write(t, filepath.Join(snap, "data", "db"), "private copy")
+	write(t, filepath.Join(fake, "user-command"), "#!/bin/sh\necho user command ran\n")
+	if err := os.Chmod(filepath.Join(fake, "user-command"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := append([]string{}, w.env...)
+	env[2] = "PATH=" + fake + ":/usr/bin:/bin"
+
+	r := run(t, env, "", script(t), "/bin/cat", filepath.Join(snap, "data", "db"))
+	if r.code == 0 || strings.Contains(r.stdout, "private copy") {
+		t.Errorf("a private whts copy is readable with a fake id in PATH: exit %d", r.code)
+	}
+	r = run(t, env, "", script(t), "user-command")
+	if r.code != 0 || r.stdout != "user command ran\n" {
+		t.Errorf("the user's command was not found through PATH: exit %d, stdout %q", r.code, r.stdout)
+	}
+	if b, err := os.ReadFile(ran); err == nil {
+		t.Errorf("the guard ran programs from PATH: %q", strings.Fields(string(b)))
+	}
+
+	// Functions exported from bash replace builtins in a /bin/sh that is
+	// bash. A wrong pwd would put every rule on the wrong path.
+	env = append(append([]string{}, w.env...),
+		"BASH_FUNC_pwd%%=() { echo /nonexistent; }",
+		"BASH_FUNC_cd%%=() { return 0; }",
+		"BASH_FUNC_test%%=() { return 1; }",
+		"BASH_FUNC_printf%%=() { return 0; }",
+		"BASH_FUNC_command%%=() { return 0; }")
+	r = run(t, env, "", script(t), "/bin/cat", filepath.Join(w.home, groupDir, sharedName, "f"))
+	if r.code == 0 || strings.Contains(r.stdout, "content") {
+		t.Errorf("the WhatsApp folder is readable with functions in the environment: exit %d, stderr %q", r.code, r.stderr)
+	}
+	r = run(t, env, "", script(t), "/usr/bin/true")
+	if r.code != 0 {
+		t.Errorf("functions in the environment broke the guard: exit %d, stderr %q", r.code, r.stderr)
+	}
+}
+
 func TestGuardBlocksSnapshots(t *testing.T) {
 	requireSandbox(t)
 	w := newWorld(t)
@@ -373,6 +504,42 @@ func TestGuardTerminalSockets(t *testing.T) {
 		}
 	}
 	connect("--allow-terminal-control")
+	if tmuxConns.Load() == 0 || rexConns.Load() == 0 {
+		t.Errorf("--allow-terminal-control: tmux %d, rex %d connections, want 1 each", tmuxConns.Load(), rexConns.Load())
+	}
+}
+
+// TMUX or REX_SERVER may name the socket through a symlink as its last part:
+// both names are blocked, and the link is held in place.
+func TestGuardSocketThroughALink(t *testing.T) {
+	requireSandbox(t)
+	w := newWorld(t)
+	tmux, tmuxConns := listen(t)
+	rex, rexConns := listen(t)
+	tmuxLink := filepath.Join(filepath.Dir(tmux), "link")
+	rexLink := filepath.Join(filepath.Dir(rex), "link")
+	for real, link := range map[string]string{tmux: tmuxLink, rex: rexLink} {
+		if err := os.Symlink(real, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rexURL := "unix://" + strings.NewReplacer(" ", "%20", ",", "%2C").Replace(rexLink)
+	env := append(w.env, "TMUX="+tmuxLink+",123,0", "REX_SERVER="+rexURL)
+
+	for _, sock := range []string{tmux, tmuxLink, rex, rexLink} {
+		_ = run(t, env, "", script(t), "/usr/bin/nc", "-U", "-w", "1", sock)
+	}
+	if tmuxConns.Load() != 0 || rexConns.Load() != 0 {
+		t.Errorf("connections through a link inside the guard: tmux %d, rex %d, want 0", tmuxConns.Load(), rexConns.Load())
+	}
+	for _, link := range []string{tmuxLink, rexLink} {
+		if r := run(t, env, "", script(t), "/bin/mv", link, link+".moved"); r.code == 0 {
+			t.Error("a symlink to a terminal socket could be moved inside the guard")
+		}
+	}
+	for _, sock := range []string{tmuxLink, rexLink} {
+		_ = run(t, env, "", script(t), "--allow-terminal-control", "/usr/bin/nc", "-U", "-w", "1", sock)
+	}
 	if tmuxConns.Load() == 0 || rexConns.Load() == 0 {
 		t.Errorf("--allow-terminal-control: tmux %d, rex %d connections, want 1 each", tmuxConns.Load(), rexConns.Load())
 	}

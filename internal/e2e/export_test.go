@@ -788,3 +788,74 @@ func TestExportMemory(t *testing.T) {
 		t.Errorf("copy: %v, %v", st, err)
 	}
 }
+
+// WhatsApp's own folders under the user's home are protected whether or not they
+// are the --db-dir: --db-dir may point at a copy while --out points into the real
+// thing. The home here is the test's private one, never the real home.
+func TestExportRefusesOtherWhatsAppFolders(t *testing.T) {
+	f := fixture.Build(t, fixture.Standard())
+	for _, rel := range []string{
+		"Library/Group Containers/group.net.whatsapp.WhatsApp.shared",
+		"Library/Containers/net.whatsapp.WhatsApp",
+	} {
+		t.Run(filepath.Base(rel), func(t *testing.T) {
+			env := newEnv(t)
+			protected := filepath.Join(env.Home, filepath.FromSlash(rel))
+			must(t, os.MkdirAll(filepath.Join(protected, "Message", "Media"), 0o700))
+			must(t, os.WriteFile(filepath.Join(protected, "ChatStorage.sqlite"), []byte("not the tool's to touch"), 0o600))
+			link := filepath.Join(t.TempDir(), "to-protected")
+			must(t, os.Symlink(protected, link))
+			outs := map[string]string{
+				"the folder itself":         protected,
+				"a subdirectory":            filepath.Join(protected, "Message"),
+				"a new directory in it":     filepath.Join(protected, "new-dir"),
+				"a new one deeper in it":    filepath.Join(protected, "Message", "Media", "new"),
+				"a symlink to it":           link,
+				"a new directory by a link": filepath.Join(link, "new-via-link"),
+				"dot-dot into it":           filepath.Join(protected, "Message") + "/../new-dotdot",
+			}
+			homeBefore, dbBefore := Record(t, env.Home), Record(t, f.Dir)
+			for name, out := range outs {
+				res := env.run(t, "--format", "json", "--db-dir", f.Dir, "export-media", fixture.JIDExport, "--out", out)
+				if res.Exit != 2 || errCode(res.Stderr) != "invalid_argument" || res.Stdout != "" {
+					t.Errorf("%s: exit %d, code %q, stdout %q", name, res.Exit, errCode(res.Stderr), res.Stdout)
+				}
+				AssertNoLeak(t, append(f.Secrets(), out), "stderr", res.Stderr)
+			}
+			AssertSame(t, env.Home, homeBefore)
+			AssertSame(t, f.Dir, dbBefore)
+			env.assertNoSnapshots(t)
+		})
+	}
+}
+
+// A destination that cannot be proved to lie outside the WhatsApp folders is
+// refused, never guessed at: an ancestor that can be entered but not read hides
+// what the path resolves to.
+func TestExportRefusesUnverifiableAncestor(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: permissions do not stop reads")
+	}
+	f := fixture.Build(t, fixture.Standard())
+	parent := filepath.Join(t.TempDir(), "locked")
+	child := filepath.Join(parent, "existing")
+	must(t, os.MkdirAll(child, 0o700))
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+	must(t, os.Chmod(parent, 0o100)) // may be entered, not listed
+	for name, out := range map[string]string{"an existing directory": child, "a new directory": filepath.Join(parent, "new")} {
+		t.Run(name, func(t *testing.T) {
+			res := doExport(t, f, fixture.JIDExport, out)
+			if res.Exit != 2 || errCode(res.Stderr) != "invalid_argument" || res.Stdout != "" {
+				t.Fatalf("exit %d, code %q, stdout %q", res.Exit, errCode(res.Stderr), res.Stdout)
+			}
+		})
+	}
+	must(t, os.Chmod(parent, 0o700))
+	entries, _ := os.ReadDir(parent)
+	if len(entries) != 1 || entries[0].Name() != "existing" {
+		t.Errorf("the refused runs left %d entries in the parent", len(entries))
+	}
+	if inner, _ := os.ReadDir(child); len(inner) != 0 {
+		t.Errorf("%d files were written into the existing directory", len(inner))
+	}
+}

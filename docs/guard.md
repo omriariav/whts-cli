@@ -70,12 +70,15 @@ has no access to the folder at all, so a passing listing check alone does not sh
 folder rule is in effect. The rename and snapshot probes show that the sandbox applies
 the profile; the tests in `scripts/guard_test.go` check each rule directly.
 
-Messages never contain paths or arguments.
+The guard's own messages never contain paths or arguments. A command that is found but
+cannot be launched, such as a script with a missing interpreter, is reported by
+`sandbox-exec` itself: its message can include the command's path, and it exits 71.
 
 | Exit | Meaning |
 | --- | --- |
 | the command's own | the command ran |
 | 2 | usage error, or the command is Codex (see below) |
+| 71 | `sandbox-exec` could not launch the command |
 | 125 | the guard could not be set up, for example inside another sandbox; nothing was started |
 | 127 | the command was not found; nothing was started |
 

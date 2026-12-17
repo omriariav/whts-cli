@@ -201,7 +201,7 @@ func TestConcurrentCopies(t *testing.T) {
 }
 
 func TestSafeNames(t *testing.T) {
-	for src, want := range map[string]string{"a/b/.hidden.jpg": "hidden.jpg", "..\x00\x1bfoo\u202e.txt": "foo.txt", "...": "attachment", "a:b\\c": "abc", "foo..bar": "foo..bar"} {
+	for src, want := range map[string]string{"a/b/.hidden.jpg": "hidden.jpg", "..\x00\x1bfoo\u202e.txt": "foo.txt", "...": "attachment", "a:b\\c": "abc", "foo..bar": "foo..bar", ".-option.jpg": "_-option.jpg"} {
 		if got := safeName(src); got != want {
 			t.Errorf("name %q want %q", got, want)
 		}
@@ -210,4 +210,76 @@ func TestSafeNames(t *testing.T) {
 	if !utf8.ValidString(got) || len(got) > 180 || !strings.HasSuffix(got, ".jpg") {
 		t.Fatal("invalid shortened name")
 	}
+}
+
+func TestPinnedExportDirectories(t *testing.T) {
+	db, root := sourceFile(t, []byte("original"))
+	other, _ := sourceFile(t, []byte("different"))
+	dir := t.TempDir()
+	base := t.TempDir()
+	selected, out := filepath.Join(base, "selected"), filepath.Join(base, "out")
+	must(t, os.Symlink(db, selected))
+	must(t, os.Symlink(dir, out))
+	before := e2e.Record(t, db)
+	must(t, WithDestination(t.Context(), selected, out, func(d *Destination) error {
+		// Neither link should be consulted again after validation.
+		must(t, os.Remove(out))
+		must(t, os.Symlink(root, out))
+		must(t, os.Remove(selected))
+		must(t, os.Symlink(other, selected))
+		result, err := d.Copy(t.Context(), "photo.jpg", nil)
+		if err != nil {
+			return err
+		}
+		if result.Status != Copied {
+			t.Fatal(result.Status)
+		}
+		return nil
+	}))
+	e2e.AssertSame(t, db, before)
+	data, err := os.ReadFile(filepath.Join(dir, "photo.jpg"))
+	must(t, err)
+	if string(data) != "original" {
+		t.Fatal("re-resolved a symlink during export")
+	}
+}
+
+func TestDestinationMovedInsideSource(t *testing.T) {
+	db, root := sourceFile(t, []byte("original"))
+	out := filepath.Join(t.TempDir(), "output")
+	moved := filepath.Join(root, "moved")
+	err := WithDestination(t.Context(), db, out, func(d *Destination) error {
+		must(t, os.Rename(out, moved))
+		_, err := d.Copy(t.Context(), "photo.jpg", nil)
+		return err
+	})
+	if !errors.Is(err, ErrDestination) {
+		t.Fatal(err)
+	}
+	assertEmpty(t, moved)
+}
+
+func TestReadAndWritePermissions(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may bypass permission checks")
+	}
+	db, root := sourceFile(t, []byte("abc"))
+	leaf := filepath.Join(root, "photo.jpg")
+	out := t.TempDir()
+	must(t, WithDestination(t.Context(), db, out, func(d *Destination) error {
+		must(t, os.Chmod(leaf, 0))
+		r, err := d.Copy(t.Context(), "photo.jpg", nil)
+		if err != nil || r.Status != Refused {
+			t.Fatal("unreadable source must be refused")
+		}
+		must(t, os.Chmod(leaf, 0600))
+		must(t, os.Chmod(out, 0500))
+		defer func() { must(t, os.Chmod(out, 0700)) }()
+		_, err = d.Copy(t.Context(), "photo.jpg", nil)
+		if !errors.Is(err, ErrIO) {
+			t.Fatal("unwritable destination must fail")
+		}
+		return nil
+	}))
+	assertEmpty(t, out)
 }

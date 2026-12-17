@@ -98,6 +98,9 @@ func safeName(storedPath string) string {
 	if name == "" {
 		return "attachment"
 	}
+	if strings.HasPrefix(name, "-") {
+		name = "_" + name
+	}
 	// Reserve space for collision suffixes and keep a short extension.
 	const limit = 180
 	if len(name) <= limit {

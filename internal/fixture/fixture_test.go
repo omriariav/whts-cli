@@ -2,6 +2,8 @@ package fixture
 
 import (
 	"database/sql"
+	"encoding/hex"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -500,3 +502,38 @@ func TestSparseMedia(t *testing.T) {
 		t.Errorf("the file uses %d bytes of disk: it is not sparse", sys.Blocks*512)
 	}
 }
+
+// What reaches the file is what the spec says: a NUL inside text, bytes that are not
+// UTF-8, a BLOB where text is expected, a date no clock produces.
+func TestRawValuesAreStoredAsGiven(t *testing.T) {
+	jid := "12125550191@s.whatsapp.net"
+	spec := Spec{Chats: []Chat{{JID: jid, Name: "Raw Values", Messages: []Message{
+		{Text: Ptr("ab\x00cd"), Date: At(0)},
+		{Text: Ptr("bad \xff\xfe bytes"), Date: At(time.Minute)},
+		{Blob: []byte("blob \x00 text"), Date: At(2 * time.Minute)},
+		{Text: Ptr("far"), RawDate: Ptr(3e11)},
+		{Text: Ptr("inf"), RawDate: Ptr(math.Inf(1))},
+		{Text: Ptr("past"), RawDate: Ptr(-3e11)},
+	}}}}
+	f := Build(t, spec)
+	at := func(i int, expr string) string {
+		return query1[string](t, f.MainPath(), "SELECT "+expr+" FROM ZWAMESSAGE WHERE Z_PK = ?", i)
+	}
+	for _, c := range []struct {
+		pk         int
+		expr, want string
+	}{
+		{1, "typeof(ZTEXT)||':'||hex(ZTEXT)", "text:" + hexOf("ab\x00cd")},
+		{2, "typeof(ZTEXT)||':'||hex(ZTEXT)", "text:" + hexOf("bad \xff\xfe bytes")},
+		{3, "typeof(ZTEXT)||':'||hex(ZTEXT)", "blob:" + hexOf("blob \x00 text")},
+		{4, "typeof(ZMESSAGEDATE)||':'||ZMESSAGEDATE", "integer:3" + strings.Repeat("0", 11)},
+		{5, "typeof(ZMESSAGEDATE)", "real"},
+		{6, "typeof(ZMESSAGEDATE)||':'||ZMESSAGEDATE", "integer:-3" + strings.Repeat("0", 11)},
+	} {
+		if got := at(c.pk, c.expr); got != c.want {
+			t.Errorf("row %d: %s = %q, want %q", c.pk, c.expr, got, c.want)
+		}
+	}
+}
+
+func hexOf(s string) string { return strings.ToUpper(hex.EncodeToString([]byte(s))) }

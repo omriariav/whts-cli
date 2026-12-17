@@ -298,3 +298,19 @@ func TestNestedAndUnsafeTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCleanupPreservesError(t *testing.T) {
+	dir := t.TempDir()
+	marker, err := lock(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := marker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	original := errors.New("query failed")
+	err = cleanup(dir, marker, original)
+	if !errors.Is(err, original) || !errors.Is(err, ErrCleanup) || strings.Contains(err.Error(), dir) {
+		t.Fatalf("cleanup: %v", err)
+	}
+}

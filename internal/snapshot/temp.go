@@ -15,7 +15,7 @@ import (
 
 const (
 	lockName = ".whts-lock"
-	staleAge = time.Hour
+	staleAge = time.Minute
 )
 
 func prefix() string {
@@ -124,14 +124,12 @@ func attempt(ctx context.Context, root, src string, c copier, fn func(string) er
 	}
 	f, err := lock(dir, true)
 	if err != nil {
-		_ = os.RemoveAll(dir)
-		return false, ErrIO
+		return false, cleanup(dir, nil, ErrIO)
 	}
 	defer func() {
-		removeErr := os.RemoveAll(dir)
-		closeErr := f.Close()
-		if removeErr != nil || closeErr != nil {
-			retry, err = false, ErrIO
+		err = cleanup(dir, f, err)
+		if errors.Is(err, ErrCleanup) {
+			retry = false
 		}
 	}()
 
@@ -145,4 +143,16 @@ func attempt(ctx context.Context, root, src string, c copier, fn func(string) er
 	}
 	// Never retry the callback: it may already have streamed output.
 	return false, fn(dst)
+}
+
+func cleanup(dir string, marker *os.File, err error) error {
+	removeErr := os.RemoveAll(dir)
+	var closeErr error
+	if marker != nil {
+		closeErr = marker.Close()
+	}
+	if removeErr != nil || closeErr != nil {
+		return errors.Join(err, ErrCleanup)
+	}
+	return err
 }

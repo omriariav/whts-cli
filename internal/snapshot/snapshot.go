@@ -20,6 +20,7 @@ var (
 	ErrAccess   = errors.New("database access denied; grant Full Disk Access to your terminal or the application running whts")
 	ErrMissing  = errors.New("database folder or file missing")
 	ErrUnstable = errors.New("database changed during snapshot; try again")
+	ErrCleanup  = errors.New("private database snapshot cleanup failed")
 	ErrIO       = errors.New("database I/O error")
 )
 

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -451,5 +452,51 @@ func TestReviewCases(t *testing.T) {
 		if got := exists(filepath.Join(f.MediaRoot(), rel)); got != want {
 			t.Errorf("%s exists = %v", rel, got)
 		}
+	}
+}
+
+func TestExportCases(t *testing.T) {
+	f := Build(t, Standard())
+	for _, c := range ExportCases {
+		p := filepath.Join(f.MediaRoot(), filepath.FromSlash(c.Path))
+		b, err := os.ReadFile(p)
+		if err != nil || string(b) != c.Content {
+			t.Errorf("%q: content %q, err %v", c.Path, b, err)
+			continue
+		}
+		st, _ := os.Stat(p)
+		want := os.FileMode(0o600)
+		if c.Mode != 0 {
+			want = c.Mode
+		}
+		if st.Mode().Perm() != want {
+			t.Errorf("%q: mode %v, want %v", c.Path, st.Mode().Perm(), want)
+		}
+	}
+	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION WHERE c.ZCONTACTJID = ?", JIDExport); got != len(ExportCases)+2 {
+		t.Errorf("export chat messages = %d", got)
+	}
+	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION WHERE c.ZCONTACTJID = ? AND i.ZMEDIALOCALPATH IS NULL", JIDExport); got != 1 {
+		t.Errorf("rows without a stored path = %d", got)
+	}
+	// Names that differ only by case or by Unicode normalisation stay distinct in the source.
+	for _, p := range []string{"Media/export-1d/caf\u00e9.jpg", "Media/export-1e/cafe\u0301.jpg", "Media/export-1c/PHOTO.JPG", "Media/export-1a/photo.jpg"} {
+		if !exists(filepath.Join(f.MediaRoot(), filepath.FromSlash(p))) {
+			t.Errorf("%q missing", p)
+		}
+	}
+}
+
+func TestSparseMedia(t *testing.T) {
+	spec := Spec{Chats: []Chat{{JID: "12125550190@s.whatsapp.net", Name: "Big File", Messages: []Message{
+		{Date: At(0), Type: TypeDocument, Media: &Media{Path: Ptr("Media/big/big.jpg"), Size: 512 << 20, File: FileRegular, SparseSize: 512 << 20}},
+	}}}}
+	f := Build(t, spec)
+	st, err := os.Stat(filepath.Join(f.MediaRoot(), "Media/big/big.jpg"))
+	if err != nil || st.Size() != 512<<20 {
+		t.Fatalf("size = %v, err %v", st, err)
+	}
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok && sys.Blocks*512 > 1<<20 {
+		t.Errorf("the file uses %d bytes of disk: it is not sparse", sys.Blocks*512)
 	}
 }

@@ -1,6 +1,9 @@
 package fixture
 
-import "time"
+import (
+	"os"
+	"time"
+)
 
 // WALMode says how the app is simulated to have left the database.
 type WALMode int
@@ -47,6 +50,11 @@ type Media struct {
 	Size    int64
 	File    FileKind
 	Content []byte // for FileRegular; defaults to a few invented bytes
+	// Mode sets the permission bits of a FileRegular file; zero means 0600.
+	Mode os.FileMode
+	// SparseSize, when set, makes the file that long without using disk: the
+	// content is zeros and Content is ignored. For copy-interruption and memory tests.
+	SparseSize int64
 }
 
 // Message is a ZWAMESSAGE row.

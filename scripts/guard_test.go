@@ -60,10 +60,15 @@ func requireSandbox(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("the guard runs on macOS only")
 	}
+	// Only an explicit choice skips these tests on macOS; make ci never sets it.
+	if os.Getenv("WHTS_SKIP_GUARD_TESTS") == "1" {
+		t.Skip("WHTS_SKIP_GUARD_TESTS=1")
+	}
 	// macOS cannot start a sandbox inside another one, for example inside
 	// an agent's own sandbox.
 	if err := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").Run(); err != nil {
-		t.Skip("sandbox-exec cannot start here: " + err.Error())
+		t.Fatalf("sandbox-exec cannot start here (%v), possibly because this shell is already sandboxed; "+
+			"run the tests outside any sandbox, or set WHTS_SKIP_GUARD_TESTS=1 to skip them", err)
 	}
 }
 
@@ -186,6 +191,78 @@ func TestGuardSymlinkedHome(t *testing.T) {
 	}
 }
 
+// The rules go by path, so no folder above a blocked place may move.
+func TestGuardBlocksMoves(t *testing.T) {
+	requireSandbox(t)
+	w := newWorld(t)
+	deep := filepath.Join(w.outside, "deep")
+	elsewhere := filepath.Join(deep, "linked")
+	mkdir(t, elsewhere)
+	write(t, filepath.Join(elsewhere, "f"), "content")
+	if err := os.Symlink(elsewhere, filepath.Join(w.home, groupDir, "group.net.whatsapp.Linked")); err != nil {
+		t.Fatal(err)
+	}
+	moves := func(from string) bool {
+		return w.guard(t, "/bin/mv", from, from+".moved").code == 0
+	}
+
+	held := []string{
+		filepath.Join(w.home, groupDir),
+		filepath.Join(w.home, containerDir),
+		filepath.Join(w.home, "Library"),
+		w.home,
+		deep, // above the target of a symlinked entry
+		w.outside,
+	}
+	if p := filepath.Join(w.home, "library", "group containers"); exists(p) {
+		held = append(held, p) // another case, where the file system ignores case
+	}
+	for _, p := range held {
+		if moves(p) {
+			t.Errorf("%s could be moved inside the guard", rel(w, p))
+		}
+	}
+	if !w.readable(t, filepath.Join(w.home, groupDir, "group.example.other")) {
+		t.Fatal("setup: a folder that should stay readable is not")
+	}
+
+	// Everything else still works: siblings, entries that are not
+	// WhatsApp's, and files in the folders above.
+	sib := filepath.Join(w.home, "Library", "sibling")
+	mkdir(t, sib)
+	for _, p := range []string{sib, filepath.Join(w.home, groupDir, "group.example.other")} {
+		if !moves(p) {
+			t.Errorf("%s could not be moved inside the guard", rel(w, p))
+		}
+	}
+	if r := w.guard(t, "/usr/bin/touch", filepath.Join(w.home, "Library", "new")); r.code != 0 {
+		t.Errorf("a file could not be made in Library: exit %d", r.code)
+	}
+}
+
+// A folder above a WhatsApp folder that does not exist yet is covered once
+// it is made, and cannot be made as a symlink to somewhere else.
+func TestGuardMissingFolders(t *testing.T) {
+	requireSandbox(t)
+	w := newWorld(t)
+	gc := filepath.Join(w.home, groupDir)
+	if err := os.RemoveAll(gc); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.guard(t, "/bin/ln", "-s", w.outside, gc); r.code == 0 || exists(gc) {
+		t.Fatal("a missing folder above the WhatsApp folder could be made as a symlink")
+	}
+	if r := w.guard(t, "/bin/mkdir", gc); r.code != 0 {
+		t.Fatalf("mkdir: exit %d, stderr %q", r.code, r.stderr)
+	}
+	if r := w.guard(t, "/bin/mv", gc, gc+".moved"); r.code == 0 {
+		t.Error("a folder made later above the WhatsApp folder could be moved")
+	}
+	if r := w.guard(t, "/bin/mkdir", filepath.Join(gc, sharedName)); r.code == 0 {
+		t.Error("a WhatsApp folder could be made in a folder made later")
+	}
+}
+
 func TestGuardBlocksSnapshots(t *testing.T) {
 	requireSandbox(t)
 	w := newWorld(t)
@@ -289,6 +366,12 @@ func TestGuardTerminalSockets(t *testing.T) {
 	if tmuxConns.Load() != 0 || rexConns.Load() != 0 {
 		t.Errorf("connections inside the guard: tmux %d, rex %d, want 0", tmuxConns.Load(), rexConns.Load())
 	}
+	// Neither the socket nor its folder can be moved to a path without a rule.
+	for _, p := range []string{tmux, filepath.Dir(tmux), rex, filepath.Dir(rex)} {
+		if r := run(t, env, "", script(t), "/bin/mv", p, p+".moved"); r.code == 0 {
+			t.Errorf("%s could be moved inside the guard", filepath.Base(p))
+		}
+	}
 	connect("--allow-terminal-control")
 	if tmuxConns.Load() == 0 || rexConns.Load() == 0 {
 		t.Errorf("--allow-terminal-control: tmux %d, rex %d connections, want 1 each", tmuxConns.Load(), rexConns.Load())
@@ -351,6 +434,14 @@ func TestGuardRefuses(t *testing.T) {
 	env := func(extra ...string) []string {
 		return append(append([]string{}, w.env...), extra...)
 	}
+	// The guard inside the guard: sandbox-exec cannot start there.
+	marker := filepath.Join(w.outside, "nested")
+	r = w.guard(t, script(t), "/usr/bin/touch", marker)
+	if r.code != 125 || exists(marker) || r.stdout != "" ||
+		r.stderr != prefix+"sandbox-exec cannot start here, possibly because this shell is already sandboxed; nothing was started\n" {
+		t.Errorf("nested: exit %d, started %v, stderr %q", r.code, exists(marker), r.stderr)
+	}
+
 	refusal(t, w, env("REX_SERVER=tcp://127.0.0.1:1"), 125)
 	refusal(t, w, env("REX_SERVER=unix://relative/secret-arg"), 125)
 	refusal(t, w, env("TMUX=relative,1,0"), 125)
@@ -388,6 +479,7 @@ func TestGuardFailsClosed(t *testing.T) {
 	}{
 		{"folder rule", "(deny file-read* file-write* (prefix", "(allow file-read* file-write* (prefix", true},
 		{"snapshot rule", "(deny file-read* file-write* (regex", "(allow file-read* file-write* (regex", false},
+		{"rename rule", "(deny file-write-unlink", "(allow file-write-unlink", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -403,7 +495,7 @@ func TestGuardFailsClosed(t *testing.T) {
 			if r.code != 125 || exists(marker) {
 				t.Errorf("weakened %s: exit %d, started %v", tc.name, r.code, exists(marker))
 			}
-			if r.stderr != prefix+"the sandbox did not block the WhatsApp folders; nothing was started\n" || r.stdout != "" {
+			if r.stderr != prefix+"the sandbox check failed; nothing was started\n" || r.stdout != "" {
 				t.Errorf("weakened %s: stdout %q, stderr %q", tc.name, r.stdout, r.stderr)
 			}
 		})

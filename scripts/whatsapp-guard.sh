@@ -68,6 +68,9 @@ fi
 
 [ "$(uname -s 2>/dev/null)" = Darwin ] || fail 125 "this guard runs on macOS only; nothing was started"
 [ -x "$sandbox" ] || fail 125 "sandbox-exec is missing; nothing was started"
+# macOS cannot start a sandbox inside another one.
+"$sandbox" -p '(version 1) (allow default)' /usr/bin/true </dev/null >/dev/null 2>&1 ||
+	fail 125 "sandbox-exec cannot start here, possibly because this shell is already sandboxed; nothing was started"
 command -v "$1" >/dev/null 2>&1 || fail 127 "command not found; nothing was started"
 
 # resolve DIR: set $resolved to DIR with every symlink resolved; fails if
@@ -128,25 +131,66 @@ deny_socket() {
 "
 }
 
+# deny_moves PATH: PATH cannot be renamed, swapped or removed, and cannot be
+# created as a symlink. The rules above go by path, so moving a folder that
+# holds a blocked place would otherwise move it out of their reach.
+deny_moves() {
+	param "$1"
+	rules="$rules(deny file-write-unlink (literal (param \"$key\")))
+(deny file-write-create (require-all (literal (param \"$key\")) (vnode-type SYMLINK)))
+"
+}
+
+# protect_above DIR: deny_moves DIR and every folder above it, up to the
+# root. A folder that does not exist yet is covered once it is made.
+protect_above() {
+	above=$1
+	while :; do
+		deny_moves "$above"
+		[ "$above" != / ] || return 0
+		above=${above%/*}
+		[ -n "$above" ] || above=/
+	done
+}
+
+# canon PATH: set $canon to the absolute PATH with symlinks resolved in the
+# longest leading part that exists.
+canon() {
+	head=$1
+	tail=
+	until resolve "$head"; do
+		tail=/${head##*/}$tail
+		head=${head%/*}
+		[ -n "$head" ] || head=/
+	done
+	case $resolved$tail in
+	//*) canon=$tail ;;
+	*) canon=$resolved$tail ;;
+	esac
+}
+
 # The proof lists each WhatsApp folder that exists; every listing must fail.
 proof_dirs=
 proof_count=0
 
-# guard_folders DIR PREFIX: deny PREFIX* in DIR, by its resolved path. An
-# entry that is a symlink to a folder elsewhere is denied there too.
+# guard_folders DIR PREFIX: deny PREFIX* in DIR, by its resolved path, and
+# keep DIR and the folders above it in place. An entry that is a symlink to
+# a folder elsewhere is denied there too, in the same way.
 guard_folders() {
-	dir=$1
-	if resolve "$dir"; then
-		dir=$resolved
-	fi
+	canon "$1"
+	dir=$canon
 	deny_names "$dir" "$2"
+	protect_above "$dir"
 	for entry in "$dir/$2"*; do
 		[ -e "$entry" ] || [ -L "$entry" ] || continue
 		quote "$entry"
 		proof_dirs="$proof_dirs $quoted"
 		proof_count=$((proof_count + 1))
 		if [ -L "$entry" ] && resolve "$entry"; then
-			deny_tree "$resolved"
+			target=$resolved
+			deny_tree "$target"
+			target=${target%/*}
+			protect_above "${target:-/}"
 		fi
 	done
 }
@@ -171,17 +215,22 @@ rules="$rules(deny file-read* file-write* (regex (string-append \"/whts-snapshot
 "
 
 # socket PATH: deny connecting to the socket, by its path as given and with
-# its folder resolved.
+# its folder resolved, and keep the socket and the folders above it in place.
 socket() {
 	case $1 in
 	/*) ;;
 	*) fail 125 "the terminal socket path is not absolute; nothing was started; see --allow-terminal-control" ;;
 	esac
 	deny_socket "$1"
-	if resolve "${1%/*}/"; then
-		resolved=$resolved/${1##*/}
-		[ "$resolved" = "$1" ] || deny_socket "$resolved"
-	fi
+	sock_dir=${1%/*}
+	canon "${sock_dir:-/}"
+	case $canon in
+	/) sock=/${1##*/} ;;
+	*) sock=$canon/${1##*/} ;;
+	esac
+	[ "$sock" = "$1" ] || deny_socket "$sock"
+	deny_moves "$sock"
+	protect_above "$canon"
 }
 
 # unescape URL-PATH: set $unescaped to URL-PATH with %XX escapes decoded.
@@ -223,48 +272,60 @@ if [ "$allow_terminal" = 0 ]; then
 	fi
 fi
 
-# The write probe: a new folder with a whts snapshot name must be refused
-# inside the sandbox. Check first that it could be made outside it.
+# Probes for the proof, in a fresh folder of our own in TMPDIR: "held" gets
+# the same rule as the folders above a WhatsApp folder, and "whts-snapshot-
+# <uid>-probe" (not made yet) falls under the snapshot rule.
 tmp=${TMPDIR:-/tmp}
 resolve "$tmp" || fail 125 "cannot resolve the temporary folder; nothing was started"
-probe=$resolved/whts-snapshot-$uid-guard-probe.$$
-if ! mkdir -m 700 -- "$probe" 2>/dev/null || ! rmdir -- "$probe" 2>/dev/null; then
+probe_root=$(mktemp -d "$resolved/whatsapp-guard.XXXXXX" 2>/dev/null) ||
+	fail 125 "cannot use the temporary folder; nothing was started"
+cleanup() {
+	rm -rf -- "$probe_root"
+}
+trap 'cleanup; exit 125' HUP INT TERM
+if ! resolve "$probe_root" || ! mkdir -- "$resolved/held" 2>/dev/null; then
+	cleanup
 	fail 125 "cannot use the temporary folder; nothing was started"
 fi
+held=$resolved/held
+snap_probe=$resolved/whts-snapshot-$uid-probe
+deny_moves "$held"
 
 profile="(version 1)
 (allow default)
 $rules"
 
-# Runs inside the sandbox, in the process that becomes the command: no
-# WhatsApp folder may be listed and the probe folder may not be made.
+# The proof runs with the same profile and parameters as the command, as a
+# separate process so its probes can be removed afterwards. No WhatsApp
+# folder may be listed, "held" may not be renamed and the snapshot probe
+# may not be made. It prints nothing.
 # shellcheck disable=SC2016 # expanded by the inner shell
 proof='
 n=$1
 shift
-ok=1
 while [ "$n" -gt 0 ]; do
-	if /bin/ls -a -- "$1" >/dev/null 2>&1; then ok=0; fi
+	/bin/ls -a -- "$1" >/dev/null 2>&1 && exit 1
 	shift
 	n=$((n - 1))
 done
-if /bin/mkdir -- "$1" 2>/dev/null; then
-	/bin/rmdir -- "$1" 2>/dev/null
-	ok=0
-fi
-shift
-if [ "$ok" != 1 ]; then
-	printf "%s\n" "whatsapp-guard: the sandbox did not block the WhatsApp folders; nothing was started" >&2
-	exit 125
-fi
-exec "$@"
+/bin/mv -- "$1" "$1.moved" 2>/dev/null && exit 1
+/bin/mkdir -- "$2" 2>/dev/null && exit 1
+exit 0
 '
+(
+	# sandbox-exec -p PROFILE -D ... -- /bin/sh -c PROOF NAME COUNT DIR...
+	# HELD SNAPSHOT. $params and $proof_dirs hold quoted words only.
+	eval "set -- $params --"
+	set -- "$@" /bin/sh -c "$proof" whatsapp-guard "$proof_count"
+	eval "set -- \"\$@\" $proof_dirs"
+	exec "$sandbox" -p "$profile" "$@" "$held" "$snap_probe"
+) </dev/null >/dev/null 2>&1
+proved=$?
+cleanup
+trap - HUP INT TERM
+[ "$proved" = 0 ] || fail 125 "the sandbox check failed; nothing was started"
 
-# sandbox-exec -p PROFILE -D ... -- /bin/sh -c PROOF NAME COUNT DIR... PROBE
-# COMMAND ARGUMENT...: built from the end, so the command's own arguments
-# are never re-split. $params and $proof_dirs hold quoted words only.
-set -- "$probe" "$@"
-eval "set -- $proof_dirs \"\$@\""
-set -- -- /bin/sh -c "$proof" whatsapp-guard "$proof_count" "$@"
-eval "set -- $params \"\$@\""
+# sandbox-exec -p PROFILE -D ... -- COMMAND ARGUMENT...: the command's own
+# arguments are never re-split.
+eval "set -- $params -- \"\$@\""
 exec "$sandbox" -p "$profile" "$@"

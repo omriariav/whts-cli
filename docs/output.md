@@ -1,0 +1,255 @@
+# Output contract
+
+This document is the contract between `whts` and the programs (and people) that read its
+output. Field names, types and exit codes listed here change only with a new
+`schema_version`. Anything not listed here, including the whole `text` format, is not
+part of the contract.
+
+Status: **v0.1, schema version 1.** Sections marked *provisional* may still change
+before the first release.
+
+All names, numbers and messages in the examples are invented. Phone numbers use the
+range reserved for fiction, +1 202 555 0100 to 0199.
+
+## Streams
+
+- **stdout** carries the requested result and nothing else.
+- **stderr** carries errors and notices. They hold metadata only: an error code, a fixed
+  message, a hint, and numbers or schema identifiers. They never hold message text,
+  chat or contact names, phone numbers, JIDs, media file names or paths, and they never
+  echo a command-line argument back (a bad chat name or an unknown flag is reported as
+  "invalid argument", not repeated).
+- The **exit code** is authoritative. When it is not 0, treat stdout as incomplete
+  (`doctor` is the one command that still prints its report then; see below).
+
+## Formats
+
+Select with `--format json|jsonl|text`. The default is `json`.
+
+### json (default)
+
+One JSON object per run. List commands stream it: items are written as they are read, so
+memory stays bounded for very large chats, and the closing fields come after the items.
+
+```json
+{"schema_version":1,"command":"chats","items":[
+{"id":"12025550100@s.whatsapp.net","phone":"12025550100","name":"Alex Example","kind":"direct","last_message_at":"2026-11-30T18:04:11Z","message_count":42},
+{"id":"12025550101-1600000000@g.us","phone":null,"name":"Book Club","kind":"group","last_message_at":"2026-11-29T07:15:00Z","message_count":1280}
+],"count":2,"truncated":false,"complete":true}
+```
+
+Envelope fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer | Version of this contract. `1` for v0.1. |
+| `command` | string | `chats`, `messages`, `search`, `export-media` or `doctor`. |
+| `items` | array | The records (list commands only). |
+| `result` | object | The single record (`doctor` only, instead of `items`). |
+| `count` | integer | Number of items written (list commands only). |
+| `truncated` | boolean | `true` when `--max` cut the listing and more items exist (list commands only). |
+| `complete` | boolean | `true` when the run finished. |
+| `error` | object | Present only when a run fails after output started: `{"code": "..."}`. `complete` is then `false`. |
+
+If a run fails after the envelope was opened, `whts` still tries to close the JSON with
+`"complete":false` and an `error` member so a parser sees valid JSON, and it exits
+non-zero. If a list command fails before any output, stdout is empty.
+
+Strings are valid UTF-8: bytes in the store that are not valid UTF-8 become U+FFFD.
+HTML escaping is off, so `<`, `>` and `&` appear as themselves.
+
+### jsonl
+
+One record per line, the same objects as `items` in `json`, with no envelope, header or
+trailer. Lines are flushed as they are written. Completeness is known only from the exit
+code. `doctor` prints its `result` object as a single line.
+
+jsonl cannot carry `truncated`. When `--max` cuts a jsonl or text listing, `whts` writes
+one notice to stderr (metadata only, see "Notices") and still exits 0.
+
+### text
+
+For people. One line per record, local-time timestamps. Not a stable interface: do not
+parse it.
+
+Stored values are made safe for a terminal. These are replaced with visible escapes
+such as `\x1b` or `\u202e`: C0 controls, DEL, C1 controls, U+202D and U+202E (bidi
+overrides), U+2028 and U+2029 (line and paragraph separators), and bytes that are not
+valid UTF-8. Other direction marks are kept, since real right-to-left text needs them.
+Message text keeps its newlines, with continuation lines indented; single-line fields
+such as names show a newline or tab as `\n` or `\t`.
+
+## Conventions
+
+- **Timestamps**: RFC 3339, UTC, whole seconds: `2026-11-30T18:04:11Z`. The store holds
+  seconds since 2001-01-01 UTC with a fraction; the fraction is dropped for display only.
+  Sorting and range filters use the full stored value.
+- **Ids**: always JSON strings, even when they look numeric. Treat them as opaque.
+- **Absent values**: a field that is listed is always present; an unknown value is
+  `null`, never an omitted key. Empty text is `null`, not `""`.
+- **Phone numbers**: digits only, country code first, no `+` (`12025550100`).
+- **Booleans** are JSON booleans, never 0/1.
+- **Enums** are lowercase strings. New enum values may appear in a later release;
+  consumers must accept unknown values.
+- **Order**: `chats` newest `last_message_at` first; `messages` oldest first (time, then
+  id); `search` newest first. A null time sorts last in `chats` and `search` and first
+  in `messages`, and never matches `--since`, `--until` or `--days`.
+- **Nothing is dropped silently**: every message row in range is printed, including
+  system rows and rows of a type `whts` does not know (`type` `unknown`, with
+  `raw_type`).
+- Keys inside an object are written in the order documented here, but consumers must not
+  depend on key order.
+
+## Selecting chats and messages
+
+The `<chat>` argument accepts:
+
+- a chat `id` as printed by `whts chats`;
+- the phone-number JID of a chat that the store keeps under an `@lid` id, when
+  `LID.sqlite` maps the two;
+- `pk:<number>` for a chat stored without a JID.
+
+A selector that matches nothing exits 6 with `not_found`; one that matches more than one
+chat exits 6 with `ambiguous`.
+
+`--max N` on `messages` keeps the **newest** N messages in the selected range and prints
+them oldest first. There is no limit by default. On `chats` and `search` it keeps the
+first N in the documented order. `--max` and `--days` take a whole number of at least 1;
+for no limit, leave the flag out.
+
+A flag value may not be empty: `--db-dir ""` (for example from an unset shell variable)
+is rejected with `invalid_argument` instead of falling back to the WhatsApp folder. The
+same holds for `--chat` and `--out`.
+
+## Records
+
+### Chat (`chats`)
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | The chat JID: `12025550100@s.whatsapp.net`, `<id>@lid`, `<id>@g.us`, or `pk:<number>` when the row has no JID. Normally stable across runs, but not promised across re-links: the app has been moving direct chats from a phone JID to an `@lid` JID. |
+| `phone` | string or null | For direct chats, from the JID or through `LID.sqlite`. |
+| `name` | string or null | Name as stored by the app (contact or group subject). A name that is only a phone number is `null`. |
+| `kind` | string | `direct`, `group`, `channel`, `broadcast`, `other`. Derived from the JID domain. |
+| `last_message_at` | string or null | Time of the newest dated message. |
+| `message_count` | integer | Message rows in the chat, system rows included. |
+
+### Message (`messages`, `search`)
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | Message id. Accepted by `export-media`. Valid for one installation: a reinstall or re-link of WhatsApp renumbers messages. |
+| `chat_id` | string | The chat's `id`. |
+| `time` | string or null | When the message was sent; `null` when the store has no date. |
+| `from_me` | boolean | Sent from this account. |
+| `sender` | object or null | `null` when `from_me` is true or the sender is unknown; else a Sender. |
+| `type` | string | `text`, `image`, `video`, `audio`, `document`, `gif`, `sticker`, `contact`, `location`, `poll`, `system`, `deleted`, `unknown`. |
+| `raw_type` | integer or null | The stored type number, `null` when the store has no type column. |
+| `text` | string or null | Message text, or the caption of a media message. `null` for system rows. |
+| `attachment` | object or null | An Attachment when the message has a media item. |
+
+`search` adds `chat_name` (string or null) after `chat_id`, so results across chats can
+be read without a second call.
+
+Sender:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string or null | Sender JID: `<phone>@s.whatsapp.net` or `<id>@lid`. |
+| `phone` | string or null | When known from the JID or through `LID.sqlite`. |
+| `name` | string or null | The first real name of: the group-member contact name, the saved name of a direct chat with that JID, the push name. A "name" that is only a phone number counts as no name. |
+
+For an incoming message in a direct chat the sender is the chat itself: its `id`,
+`phone` and `name`.
+
+### Attachment
+
+| Field | Type | Notes |
+|---|---|---|
+| `kind` | string | `image`, `video`, `audio`, `document`, `gif`, `sticker`, `other`. |
+| `status` | string | `available`: a regular file inside the media root at the stored path. `pending`: no path is stored, or the file is smaller than the recorded size (not downloaded yet). `missing`: a path is stored but no file is there. `refused`: the stored path is absolute, leaves the media root, or is not a regular file. |
+| `file_name` | string or null | Base name of the stored path. Never a path. |
+| `mime_type` | string or null | When the store holds a MIME-shaped value. |
+| `size_bytes` | integer or null | Size recorded in the store. |
+| `title` | string or null | Document title, when stored. |
+
+The path of a media file is deliberately not part of the record. Use `export-media` to
+get copies in a directory you choose.
+
+### Export result (`export-media`) — *provisional until export-media lands*
+
+| Field | Type | Notes |
+|---|---|---|
+| `message_id` | string | |
+| `chat_id` | string | |
+| `status` | string | `copied`, `exists` (a file with the same content is already in the target), `pending`, `missing`, `refused`. |
+| `output_path` | string or null | Path of the copy, under the directory the user named. |
+| `size_bytes` | integer or null | Bytes copied. |
+
+`export-media` never overwrites an existing file. When the target name is taken by a
+file with different content, it picks a new name.
+
+### Doctor (`doctor`)
+
+`result` object; states and counts only, no content and no identifiers. The store's own
+identity is reported only as present or not, because people paste doctor output into
+public issues.
+
+| Field | Type | Notes |
+|---|---|---|
+| `access` | boolean | The folder could be read. |
+| `chat_storage` | boolean | `ChatStorage.sqlite` is present and readable. |
+| `lid` | string | `ok`, `absent`, `unrecognised` (present but not the expected format) or `unreadable`. A problem here alone is never an error: senders then stay `@lid` ids. |
+| `schema_ok` | boolean | Every required table and column was found. |
+| `missing_required` | array of strings | Sorted, never null. `TABLE` or `TABLE.COLUMN`. |
+| `missing_optional` | array of strings | Sorted, never null. Same form. |
+| `chats` | integer or null | Number of chats; `null` when they could not be counted. |
+| `messages` | integer or null | Number of messages; `null` when they could not be counted. |
+| `has_store_id` | boolean | The store records an identity (`Z_METADATA.Z_UUID`). |
+
+`doctor` prints its report on stdout even when it exits non-zero (no access, schema not
+recognised, unstable snapshot), with whatever it could establish; the error still goes to
+stderr and sets the exit code. In `json` the envelope then has `"complete":false` and the
+`error` member.
+
+## Exit codes
+
+| Exit | Error codes | Meaning |
+|---|---|---|
+| 0 | | Success. Also used when the reader closed stdout early (`whts chats \| head`): `whts` stops, cleans up and exits quietly. |
+| 1 | `internal`, `io`, `cleanup_failed` | Unexpected failure (`internal`: a bug, please report the code and version); a read or write failure such as a full disk while copying (`io`); or the private copy of the database could not be removed and nothing else went wrong (`cleanup_failed`). |
+| 2 | `usage`, `invalid_argument` | Bad command line: unknown command or flag, bad value, missing argument. |
+| 3 | `no_access`, `source_missing` | The WhatsApp folder or database is missing, or reading it was denied (grant Full Disk Access to the terminal app). |
+| 4 | `schema_unrecognised` | A required table or column is missing; the app may have changed its format. |
+| 5 | `snapshot_unstable` | The database kept changing while it was copied; retry, or quit WhatsApp. |
+| 6 | `not_found`, `ambiguous` | The chat or message selector matched nothing, or more than one chat. |
+| 7 | `not_implemented` | The command is not built yet. |
+| 130 | `interrupted` | Stopped by Ctrl-C (SIGINT) or SIGTERM, after cleaning up. |
+
+## Errors and notices on stderr
+
+With `--format json` or `jsonl` an error is one JSON line:
+
+```json
+{"error":{"code":"no_access","exit_code":3,"message":"cannot read the WhatsApp folder","hint":"grant Full Disk Access to the app that runs whts (System Settings > Privacy & Security), then retry"}}
+```
+
+With `--format text` it is `whts: no_access: cannot read the WhatsApp folder` followed
+by a `hint:` line. An optional `details` object adds numbers or schema identifiers (for
+example `{"missing_required":2}`), never user data.
+
+A notice reports something worth knowing on a successful run. It has the same shape
+with `notice` in place of `error` and no `exit_code`:
+
+```json
+{"notice":{"code":"truncated","message":"output stopped at --max; more items exist","details":{"max":50}}}
+```
+
+In text: `whts: notice: truncated: output stopped at --max; more items exist (max=50)`.
+
+Notice codes:
+
+| Code | When |
+|---|---|
+| `truncated` | `--max` cut a `jsonl` or `text` listing and more items exist. The run exits 0. |
+| `cleanup_failed` | The private copy of the database could not be removed, and another error is being reported. That other error sets the exit code and the `error` code. The hint says a private temporary copy may remain and that the next `whts` run removes it; no path is printed. When the cleanup failure is the only error, it is reported as the error `cleanup_failed` (exit 1) instead of a notice. |

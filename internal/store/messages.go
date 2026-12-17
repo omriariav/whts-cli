@@ -61,7 +61,10 @@ func (s *Store) Messages(ctx context.Context, selector string, f MessageFilter, 
 			return false, err
 		}
 	}
-	filter := rangeFilter(c.pk, f)
+	filter, err := s.rangeFilter(ctx, c.pk, f)
+	if err != nil {
+		return false, err
+	}
 	truncated := false
 	if f.Max > 0 {
 		// Test for one more key on this immutable snapshot. Keep the
@@ -72,11 +75,11 @@ func (s *Store) Messages(ctx context.Context, selector string, f MessageFilter, 
 			return false, dbError(ctx, err)
 		}
 		if truncated {
-			filter.where = "WHERE m.Z_PK IN (SELECT m.Z_PK FROM ZWAMESSAGE m " + filter.where + " ORDER BY m.ZMESSAGEDATE DESC, m.Z_PK DESC LIMIT ?)"
+			filter.where = "WHERE m.Z_PK IN (SELECT m.Z_PK FROM ZWAMESSAGE m " + filter.where + " ORDER BY " + filter.order + " DESC, m.Z_PK DESC LIMIT ?)"
 			filter.args = append(filter.args, f.Max)
 		}
 	}
-	query := s.schema.messageSelect() + " " + filter.where + " ORDER BY m.ZMESSAGEDATE, m.Z_PK"
+	query := s.schema.messageSelect() + " " + filter.where + " ORDER BY " + filter.order + ", m.Z_PK"
 	err = visit(ctx, s.db, query, filter.args, func(rows *sql.Rows) (bool, error) {
 		var r messageRow
 		if err := scanMessage(rows, &r); err != nil {
@@ -88,21 +91,43 @@ func (s *Store) Messages(ctx context.Context, selector string, f MessageFilter, 
 }
 
 type predicate struct {
-	where string
-	args  []any
+	where, order string
+	args         []any
 }
 
-func rangeFilter(pk int64, f MessageFilter) predicate {
-	p := predicate{where: "WHERE m.ZCHATSESSION = ?", args: []any{pk}}
-	if f.Since != nil {
-		p.where += " AND m.ZMESSAGEDATE >= ?"
-		p.args = append(p.args, coreSeconds(*f.Since))
+// A one-sided range must still exclude unprintable dates on the other side.
+// Compare the bare column so SQLite can seek on a chat/date index.
+func dateBounds(since, until *time.Time) (float64, float64) {
+	lo, hi := float64(firstSecond), float64(endSecond)
+	if since != nil {
+		lo = max(lo, coreSeconds(*since))
 	}
-	if f.Until != nil {
-		p.where += " AND m.ZMESSAGEDATE < ?"
-		p.args = append(p.args, coreSeconds(*f.Until))
+	if until != nil {
+		hi = min(hi, coreSeconds(*until))
 	}
-	return p
+	return lo, hi
+}
+
+func (s *Store) rangeFilter(ctx context.Context, pk int64, f MessageFilter) (predicate, error) {
+	p := predicate{where: "WHERE m.ZCHATSESSION = ?", order: "m.ZMESSAGEDATE", args: []any{pk}}
+	if f.Since != nil || f.Until != nil {
+		lo, hi := dateBounds(f.Since, f.Until)
+		p.where += " AND m.ZMESSAGEDATE >= ? AND m.ZMESSAGEDATE < ?"
+		p.args = append(p.args, lo, hi)
+		return p, nil
+	}
+	// Preserve index order for ordinary chats. Two range seeks determine
+	// whether this snapshot actually needs to sort by the normalized date.
+	const check = `SELECT EXISTS(SELECT 1 FROM ZWAMESSAGE WHERE ZCHATSESSION = ? AND ZMESSAGEDATE < ?)
+		OR EXISTS(SELECT 1 FROM ZWAMESSAGE WHERE ZCHATSESSION = ? AND ZMESSAGEDATE >= ?)`
+	var outside bool
+	if err := s.db.QueryRowContext(ctx, check, pk, firstSecond, pk, endSecond).Scan(&outside); err != nil {
+		return predicate{}, dbError(ctx, err)
+	}
+	if outside {
+		p.order = printableDate
+	}
+	return p, nil
 }
 
 // Use only fixed projections and join clauses. A missing optional column
@@ -115,7 +140,7 @@ func (s schema) messageSelect() string {
 // messageColumns returns the projection scanned into a messageRow and the
 // joins it needs, with ZWAMESSAGE as m.
 func (s schema) messageColumns() (fields []string, joins string) {
-	fields = []string{"m.Z_PK", "CAST(m.ZMESSAGEDATE AS REAL)", "m.ZISFROMME", "m.ZTEXT"}
+	fields = []string{"m.Z_PK", printableDate, "m.ZISFROMME", "m.ZTEXT"}
 	add := func(enabled bool, table, alias string, cols ...string) {
 		for _, col := range cols {
 			expr := "NULL"

@@ -53,7 +53,7 @@ func (s *Store) ExportMedia(ctx context.Context, selector, out string, f ExportF
 		if s.schema.has("ZWAMEDIAITEM", "ZFILESIZE") {
 			size = "a.ZFILESIZE"
 		}
-		query := "SELECT m.Z_PK, " + path + ", " + size + " FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM a ON a.Z_PK=m.ZMEDIAITEM " + filter.where + " ORDER BY m.ZMESSAGEDATE, m.Z_PK"
+		query := "SELECT m.Z_PK, " + path + ", " + size + " FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM a ON a.Z_PK=m.ZMEDIAITEM " + filter.where + " ORDER BY " + filter.order + ", m.Z_PK"
 		return visit(ctx, s.db, query, filter.args, func(rows *sql.Rows) (bool, error) {
 			var id int64
 			var stored sql.NullString
@@ -86,7 +86,8 @@ func (s *Store) exportSelection(ctx context.Context, selector string, f ExportFi
 		if err != nil {
 			return "", predicate{}, err
 		}
-		return s.chat(c).ID, rangeFilter(c.pk, MessageFilter{Since: f.Since, Until: f.Until}), nil
+		filter, err := s.rangeFilter(ctx, c.pk, MessageFilter{Since: f.Since, Until: f.Until})
+		return s.chat(c).ID, filter, err
 	}
 	id, err := strconv.ParseInt(selector, 10, 64)
 	if err != nil {
@@ -103,5 +104,5 @@ func (s *Store) exportSelection(ctx context.Context, selector string, f ExportFi
 	if err != nil {
 		return "", predicate{}, dbError(ctx, err)
 	}
-	return s.chat(c).ID, predicate{where: "WHERE m.Z_PK = ?", args: []any{id}}, nil
+	return s.chat(c).ID, predicate{where: "WHERE m.Z_PK = ?", order: "m.ZMESSAGEDATE", args: []any{id}}, nil
 }

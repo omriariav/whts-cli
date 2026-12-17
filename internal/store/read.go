@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
@@ -99,15 +100,20 @@ type Attachment struct {
 
 const coreEpoch = 978307200
 
+// Core Data seconds for the four-digit JSON years, with an exclusive upper
+// bound. Null out unprintable dates before aggregation, ordering or display.
+var (
+	firstSecond   = time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC).Unix() - coreEpoch
+	endSecond     = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC).Unix() - coreEpoch
+	printableDate = fmt.Sprintf("CASE WHEN m.ZMESSAGEDATE >= %d AND m.ZMESSAGEDATE < %d THEN CAST(m.ZMESSAGEDATE AS REAL) END", firstSecond, endSecond)
+)
+
 // Round down only after SQLite has filtered and sorted the original values.
 func displayTime(seconds *float64) *time.Time {
-	if seconds == nil || math.IsNaN(*seconds) || math.IsInf(*seconds, 0) {
+	if seconds == nil || math.IsNaN(*seconds) || *seconds < float64(firstSecond) || *seconds >= float64(endSecond) {
 		return nil
 	}
 	t := time.Unix(int64(math.Floor(*seconds))+coreEpoch, 0).UTC()
-	if t.Year() < 0 || t.Year() > 9999 {
-		return nil // outside the four-digit JSON year range
-	}
 	return &t
 }
 

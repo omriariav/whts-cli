@@ -117,19 +117,16 @@ func (s *Store) searchQuery(ctx context.Context, query string, f SearchFilter) (
 		where = append(where, "m.ZCHATSESSION = ?")
 		args = append(args, c.pk)
 	}
-	if f.Since != nil {
-		where = append(where, "m.ZMESSAGEDATE >= ?")
-		args = append(args, coreSeconds(*f.Since))
-	}
-	if f.Until != nil {
-		where = append(where, "m.ZMESSAGEDATE < ?")
-		args = append(args, coreSeconds(*f.Until))
+	if f.Since != nil || f.Until != nil {
+		lo, hi := dateBounds(f.Since, f.Until)
+		where = append(where, "m.ZMESSAGEDATE >= ? AND m.ZMESSAGEDATE < ?")
+		args = append(args, lo, hi)
 	}
 	// LIMIT -1 keeps SQLite from flattening the sorted key list into the
 	// outer join; CROSS JOIN keeps it the outer loop.
 	keys := "SELECT m.Z_PK AS k FROM ZWAMESSAGE m" + mediaJoin +
 		" WHERE " + strings.Join(where, " AND ") +
-		" ORDER BY CAST(m.ZMESSAGEDATE AS REAL) DESC NULLS LAST, m.Z_PK DESC LIMIT -1"
+		" ORDER BY " + printableDate + " DESC NULLS LAST, m.Z_PK DESC LIMIT -1"
 	fields, joins := s.schema.messageColumns()
 	fields = append(fields, "c.Z_PK", "c.ZCONTACTJID", "c.ZPARTNERNAME")
 	q := "SELECT " + strings.Join(fields, ", ") + " FROM (" + keys + ") AS hits" +

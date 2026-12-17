@@ -46,6 +46,12 @@ says that a sandbox such as this one blocks it on purpose, and to run `whts` out
 it. Granting Full Disk Access does not help inside the guard. An agent that meets
 this error should tell you, not ask for more access or try to get around the block.
 
+Programs that run with raised privileges (setuid), such as `ps`, `top` and `sudo`, do
+not start inside `sandbox-exec`: they fail with `Operation not permitted`. On macOS 26
+this was seen for `ps`, `top`, `sudo`, `su`, `at`, `atq`, `atrm`, `crontab`, `quota`
+and `traceroute`. The other setuid programs there (`login`, `newgrp`, `batch`) were
+not run and are expected to behave the same.
+
 ### Using whts when you need it
 
 The guard keeps the agent and `whts` alike away from WhatsApp's files. When a task
@@ -55,12 +61,6 @@ needs your messages, either:
 - run `whts` yourself in another terminal, save what the task needs to a file, and
   give the agent only that file. For example,
   `whts messages <chat id> --days 7 > week.json`.
-
-Programs that run with raised privileges (setuid), such as `ps`, `top` and `sudo`, do
-not start inside `sandbox-exec`: they fail with `Operation not permitted`. On macOS 26
-this was seen for `ps`, `top`, `sudo`, `su`, `at`, `atq`, `atrm`, `crontab`, `quota`
-and `traceroute`. The other setuid programs there (`login`, `newgrp`, `batch`) were
-not run and are expected to behave the same.
 
 ### Terminal control
 

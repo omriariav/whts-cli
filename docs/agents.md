@@ -19,6 +19,11 @@ invented.
 5. **Never try to work around errors** by reading WhatsApp's folder with other tools,
    copying the database, changing permissions or leaving a sandbox you were started in.
    Report the error to the user instead.
+6. **Do not keep what you read.** Do not save message content, names or numbers with
+   memory tools yourself. Tell the user, if they ask, that whatever you read also goes
+   to their AI provider, stays in the saved session transcript, and can be stored by any
+   plugin or hook that records tool output, such as a memory plugin. `whts` cannot
+   prevent that; switching such plugins off for sessions that read chats can.
 
 ## Workflow
 

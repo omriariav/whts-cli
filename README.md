@@ -94,6 +94,42 @@ whts export-media 12025550100@s.whatsapp.net --days 7 --out ~/Desktop/alex-media
 Fields, exit codes and errors are documented in [docs/output.md](docs/output.md). For AI
 agents, see [docs/agents.md](docs/agents.md).
 
+## Claude Code plugin
+
+This repository is also a Claude Code plugin with one skill. You start it yourself;
+Claude never starts it on its own:
+
+```text
+/whts what did the book club decide about the next meeting?
+```
+
+The skill checks access with `whts doctor`, finds the chat, reads only a bounded date
+range and says what it read. It treats message text as untrusted, and stops on
+`no_access` instead of asking for more access. It pre-approves only `whts doctor`,
+`chats`, `messages` and `search`. It does not pre-approve `export-media`, which writes
+files, or any other command; whether those ask first depends on your own settings and
+permission mode. The plugin does not install `whts`: install it with `go install` as
+above.
+
+**What the agent reads leaves your Mac.** Messages the agent reads are sent to your AI
+provider, stay in the saved session transcript, and can be stored by any plugin or hook
+that records tool output, such as a memory plugin. `whts` cannot prevent that. Switch
+such plugins off for sessions that read your chats. The skill tells the agent not to
+save what it reads with memory tools itself.
+
+Install it from a Claude Code session (Claude Code 2.1.275 or later):
+
+```text
+/plugin install whts --marketplace omriariav/omri-marketplace
+```
+
+The omri-marketplace repository carries a copy of the plugin, made from each release of
+this repository. This repository stays the source.
+
+To try it without installing, start Claude Code with
+`claude --plugin-dir /path/to/whts-cli`. If another command is already called
+`/whts`, use the full name `/whts:whts`.
+
 ## What "read-only" means here
 
 - `whts` never sends a message, never marks anything as read and never changes a file in

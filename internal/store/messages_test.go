@@ -288,3 +288,53 @@ func TestMIMEFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestPrintableDateBounds(t *testing.T) {
+	first := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	before, last := first.Add(-time.Second/2), end.Add(-time.Second/2)
+	msg := func(date *time.Time) fixture.Message {
+		return fixture.Message{Date: date, Text: fixture.Ptr("edge")}
+	}
+	spec := fixture.Spec{Chats: []fixture.Chat{
+		{JID: fixture.JIDAlice, Messages: []fixture.Message{msg(&end), msg(&last), msg(nil), msg(&first), msg(&before)}},
+		{JID: fixture.JIDNumber, Messages: []fixture.Message{msg(&end)}},
+		{JID: fixture.JIDGroup, Messages: []fixture.Message{msg(&first)}},
+	}}
+	readFixture(t, spec, func(s *Store) {
+		cs := chats(t, s, ChatFilter{}, false)
+		if len(cs) != 3 || cs[0].ID != fixture.JIDAlice || cs[0].MessageCount != 5 ||
+			!value(cs[0].LastMessageAt, last.Truncate(time.Second)) || cs[1].ID != fixture.JIDGroup ||
+			!value(cs[1].LastMessageAt, first) || cs[2].LastMessageAt != nil {
+			t.Errorf("chat dates: %+v", cs)
+		}
+		for _, tc := range []struct {
+			filter MessageFilter
+			want   []string
+		}{
+			{MessageFilter{}, []string{"1", "3", "5", "4", "2"}},
+			{MessageFilter{Max: 3}, []string{"5", "4", "2"}},
+			{MessageFilter{Since: &first}, []string{"4", "2"}},
+			{MessageFilter{Until: &last}, []string{"4"}},
+			{MessageFilter{Since: &before, Until: fixture.Ptr(end.Add(time.Second))}, []string{"4", "2"}},
+		} {
+			f := tc.filter
+			var got []string
+			for _, m := range messages(t, s, fixture.JIDAlice, f, f.Max > 0) {
+				got = append(got, m.ID)
+				if (m.Time != nil) != (m.ID == "2" || m.ID == "4") {
+					t.Errorf("id %s time %v", m.ID, m.Time)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("messages %+v: got %v, want %v", f, got, tc.want)
+			}
+			sf := SearchFilter{Chat: fixture.JIDAlice, Since: f.Since, Until: f.Until, Max: f.Max}
+			want := slices.Clone(tc.want)
+			slices.Reverse(want)
+			if got := ids(search(t, s, "edge", sf, f.Max > 0)); !slices.Equal(got, want) {
+				t.Errorf("search %+v: got %v, want %v", f, got, want)
+			}
+		}
+	})
+}

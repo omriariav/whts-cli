@@ -102,19 +102,36 @@ func (s *Store) sender(chat Chat, jid string, directory names, r messageRow) *Se
 		id = strings.TrimSpace(r.fromJID.String)
 	}
 	name := realName(r.memberName.String)
-	alias := directory.aliases[id]
-	for _, source := range []map[string]string{directory.saved, directory.push} {
-		if name == nil {
-			name = nonempty(source[id])
-		}
-		if name == nil {
-			name = nonempty(source[alias])
-		}
+	if name == nil {
+		name = directory.lookup(id)
 	}
 	if name == nil && id == "" {
 		return nil
 	}
 	return &Sender{ID: nonempty(id), Phone: s.phone(id), Name: name}
+}
+
+// Within each directory the stored identity wins. Conflicting names
+// for the same phone are ambiguous even if a lower-priority name exists.
+func (n names) lookup(id string) *string {
+	for _, source := range []map[string]string{n.saved, n.push} {
+		if exact := source[id]; exact != "" {
+			return &exact
+		}
+		var name string
+		for _, alias := range n.aliases[id] {
+			if candidate := source[alias]; candidate != "" {
+				if name != "" && name != candidate {
+					return nil
+				}
+				name = candidate
+			}
+		}
+		if name != "" {
+			return &name
+		}
+	}
+	return nil
 }
 
 var mimeShape = regexp.MustCompile(`^[a-zA-Z]+/[a-zA-Z0-9][a-zA-Z0-9.+_-]*$`)

@@ -42,11 +42,11 @@ func (s *Store) chat(c session) Chat {
 // Chats streams sessions newest first. An extra matching row, not merely
 // reaching Max, establishes truncation.
 func (s *Store) Chats(ctx context.Context, f ChatFilter, emit func(Chat) error) (bool, error) {
-	const query = `SELECT c.Z_PK, c.ZCONTACTJID, c.ZPARTNERNAME, stats.latest, stats.total
+	query := `SELECT c.Z_PK, c.ZCONTACTJID, c.ZPARTNERNAME, stats.latest, stats.total
 		FROM ZWACHATSESSION AS c
 		LEFT JOIN (
-			SELECT ZCHATSESSION, MAX(ZMESSAGEDATE) AS latest, COUNT(*) AS total
-			FROM ZWAMESSAGE GROUP BY ZCHATSESSION
+			SELECT ZCHATSESSION, MAX(` + printableDate + `) AS latest, COUNT(*) AS total
+			FROM ZWAMESSAGE m GROUP BY ZCHATSESSION
 		) AS stats ON stats.ZCHATSESSION = c.Z_PK
 		ORDER BY stats.latest DESC, c.Z_PK ASC`
 	truncated := false

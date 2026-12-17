@@ -171,6 +171,8 @@ document title, file name, sender name or chat name. Rows printed with `text` `n
     but not "CAFÉ", and `whts search école` does not find "ÉCOLE".
   - There is no Unicode normalisation: an "é" typed as one character does not match an
     "é" stored as "e" plus a combining accent.
+  - Stored bytes that are not valid UTF-8 never match. Searching for the replacement
+    character (�) does not find those bytes, even if JSON displays them as �.
 - Results are newest first (null times last), each the same record as in `messages`
   plus `chat_name`. `--chat` limits the search to one chat (selected as for
   `messages`); `--since`, `--until`, `--days` and `--max` work as for the other

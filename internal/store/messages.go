@@ -12,7 +12,8 @@ func coreSeconds(t time.Time) float64 {
 }
 
 type names struct {
-	saved, push, aliases map[string]string
+	saved, push map[string]string
+	aliases     map[string][2]string
 }
 
 // Read the two directories once per group stream. They depend on contacts,

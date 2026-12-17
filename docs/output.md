@@ -220,11 +220,11 @@ stderr and sets the exit code. In `json` the envelope then has `"complete":false
 | 1 | `internal`, `io`, `cleanup_failed` | Unexpected failure (`internal`: a bug, please report the code and version); a read or write failure such as a full disk while copying (`io`); or the private copy of the database could not be removed and nothing else went wrong (`cleanup_failed`). |
 | 2 | `usage`, `invalid_argument` | Bad command line: unknown command or flag, bad value, missing argument. |
 | 3 | `no_access`, `source_missing` | The WhatsApp folder or database is missing, or reading it was denied (grant Full Disk Access to the terminal app). |
-| 4 | `schema_unrecognised` | A required table or column is missing; the app may have changed its format. |
+| 4 | `schema_unrecognised` | A required table or column is missing, or `ChatStorage.sqlite` is not a database at all; the app may have changed its format. |
 | 5 | `snapshot_unstable` | The database kept changing while it was copied; retry, or quit WhatsApp. |
 | 6 | `not_found`, `ambiguous` | The chat or message selector matched nothing, or more than one chat. |
 | 7 | `not_implemented` | The command is not built yet. |
-| 130 | `interrupted` | Stopped by Ctrl-C (SIGINT) or SIGTERM, after cleaning up. |
+| 130 | `interrupted` | Stopped by Ctrl-C (SIGINT), SIGTERM or SIGHUP (the terminal closed), after cleaning up. |
 
 ## Errors and notices on stderr
 

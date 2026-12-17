@@ -106,6 +106,7 @@ var (
 	// The literals are split so this file does not match its own rule.
 	homePath      = regexp.MustCompile(`(?:/Use` + `rs|/ho` + `me)/([A-Za-z0-9._\-]+)/`)
 	winHome       = regexp.MustCompile(`(?i)[a-z]:\\Use` + `rs\\`)
+	commitHash    = regexp.MustCompile(`\b(?:[0-9a-f]{40}|[0-9a-f]{64})\b`) // full SHA-1 / SHA-256 object names
 	pseudoVersion = regexp.MustCompile(`v\d+\.\d+\.\d+-(?:[0-9A-Za-z.]+\.)?\d{14}-[0-9a-f]{12}`)
 	uuidText      = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	fictional     = regexp.MustCompile(`^1?\d{3}55501\d\d$`) // +1 NXX 555 0100-0199
@@ -253,7 +254,9 @@ func scanFile(root, rel, module string) ([]Finding, error) {
 
 // textFindings applies the personal-data rules to one line of text.
 func textFindings(line string) []string {
-	// Version stamps and UUIDs hold long digit runs that are not phone numbers.
+	// Commit hashes (GitHub's merge commit message holds two), version stamps and
+	// UUIDs hold long digit runs that are not phone numbers.
+	line = commitHash.ReplaceAllString(line, "HASH")
 	line = pseudoVersion.ReplaceAllString(line, "VERSION")
 	line = uuidText.ReplaceAllString(line, "UUID")
 	var out []string
@@ -452,8 +455,26 @@ func TestRepositoryIsClean(t *testing.T) {
 	}
 }
 
+// shallowProblem returns a failure message when the commit-message scan cannot see
+// the whole history: on CI (ci true) a shallow checkout must fail, not pass with
+// one commit scanned. Locally a shallow checkout is only a note.
+func shallowProblem(root string, ci bool) string {
+	out, err := exec.Command("git", "-C", root, "rev-parse", "--is-shallow-repository").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
+		return ""
+	}
+	if ci {
+		return "the checkout is shallow, so the commit-message scan sees only part of the history: fetch the full history (actions/checkout fetch-depth: 0)"
+	}
+	return ""
+}
+
 func TestCommitMessagesAreClean(t *testing.T) {
-	findings, ok := scanCommits(repoRoot(t))
+	root := repoRoot(t)
+	if msg := shallowProblem(root, os.Getenv("CI") == "true"); msg != "" {
+		t.Fatal(msg)
+	}
+	findings, ok := scanCommits(root)
 	if !ok {
 		t.Skip("no git history available")
 	}
@@ -777,5 +798,62 @@ func TestScanCatchesNationalNumbers(t *testing.T) {
 		if fs := scan(t, map[string]string{"a.md": "text " + ok + " text\n"}); len(fs) != 0 {
 			t.Errorf("%q flagged: %v", ok, fs)
 		}
+	}
+}
+
+func TestShallowCheckoutFailsOnCI(t *testing.T) {
+	src := plant(t, map[string]string{"README.md": goodReadme, "go.mod": goodGoMod, "a.txt": "one\n"})
+	git(t, src, "init", "-q")
+	git(t, src, "add", ".")
+	git(t, src, "commit", "-q", "-m", "first")
+	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("two\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "commit", "-q", "-a", "-m", "second")
+	dst := filepath.Join(t.TempDir(), "shallow")
+	if out, err := exec.Command("git", "clone", "-q", "--depth", "1", "file://"+src, dst).CombinedOutput(); err != nil {
+		t.Skipf("cannot make a shallow clone (%v): %s", err, out)
+	}
+	if shallowProblem(dst, true) == "" {
+		t.Error("a shallow checkout on CI must fail")
+	}
+	if msg := shallowProblem(dst, false); msg != "" {
+		t.Errorf("a shallow checkout off CI is only a note, got %q", msg)
+	}
+	if msg := shallowProblem(src, true); msg != "" {
+		t.Errorf("a full checkout on CI must pass, got %q", msg)
+	}
+	if msg := shallowProblem(t.TempDir(), true); msg != "" {
+		t.Errorf("a directory that is not a git checkout is not a shallow one, got %q", msg)
+	}
+}
+
+func TestScanIgnoresFullCommitHashes(t *testing.T) {
+	digits := strings.Repeat("12345", 8) // 40 characters, all digits
+	mixed := "a1234567890123456789b1234567890123456789"
+	sha256 := strings.Repeat("0123456789abcdef", 4)
+	for _, line := range []string{
+		"Merge " + digits + " into " + mixed,
+		"commit " + mixed,
+		"(" + sha256 + ")",
+	} {
+		if got := textFindings(line); len(got) != 0 {
+			t.Errorf("%q flagged: %v", line, got)
+		}
+	}
+	// Only whole hashes are ignored: a long digit run that is not one still is flagged.
+	for _, line := range []string{"id " + strings.Repeat("7", 12), "note " + realPhone} {
+		if len(textFindings(line)) == 0 {
+			t.Errorf("%q not flagged", line)
+		}
+	}
+	// And in a commit message, as GitHub writes its temporary merge commit.
+	root := plant(t, map[string]string{"README.md": goodReadme, "go.mod": goodGoMod})
+	git(t, root, "init", "-q")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-q", "-m", "Merge "+digits+" into "+mixed)
+	fs, ok := scanCommits(root)
+	if !ok || len(fs) != 0 {
+		t.Errorf("merge commit message flagged: %v (ok=%v)", fs, ok)
 	}
 }

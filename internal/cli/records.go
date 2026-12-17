@@ -2,54 +2,17 @@ package cli
 
 import (
 	"strconv"
-	"time"
 
 	"github.com/omriariav/whts-cli/internal/output"
+	"github.com/omriariav/whts-cli/internal/store"
 )
 
-// The record types below mirror the store types agreed for PR 4 (field
-// names, JSON tags and order as in docs/output.md). When the store package
-// lands, each becomes a local definition over the store type, for example
-//
-//	type chatRow store.Chat
-//
-// so the JSON stays the store's and the text form below is added on top.
-
-type chatRow struct {
-	ID            string     `json:"id"`
-	Phone         *string    `json:"phone"`
-	Name          *string    `json:"name"`
-	Kind          string     `json:"kind"`
-	LastMessageAt *time.Time `json:"last_message_at"`
-	MessageCount  int64      `json:"message_count"`
-}
-
-type messageRow struct {
-	ID         string         `json:"id"`
-	ChatID     string         `json:"chat_id"`
-	Time       *time.Time     `json:"time"`
-	FromMe     bool           `json:"from_me"`
-	Sender     *senderRow     `json:"sender"`
-	Type       string         `json:"type"`
-	RawType    *int64         `json:"raw_type"`
-	Text       *string        `json:"text"`
-	Attachment *attachmentRow `json:"attachment"`
-}
-
-type senderRow struct {
-	ID    *string `json:"id"`
-	Phone *string `json:"phone"`
-	Name  *string `json:"name"`
-}
-
-type attachmentRow struct {
-	Kind      string  `json:"kind"`
-	Status    string  `json:"status"`
-	FileName  *string `json:"file_name"`
-	MIMEType  *string `json:"mime_type"`
-	SizeBytes *int64  `json:"size_bytes"`
-	Title     *string `json:"title"`
-}
+// The records are the store's types (their JSON is the contract in
+// docs/output.md); these local definitions add the text form only.
+type (
+	chatRow    store.Chat
+	messageRow store.Message
+)
 
 // WriteText prints a chat as
 //

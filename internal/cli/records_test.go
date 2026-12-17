@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/omriariav/whts-cli/internal/output"
+	"github.com/omriariav/whts-cli/internal/store"
 )
 
 func sp(s string) *string { return &s }
@@ -50,8 +51,8 @@ func TestRecordJSONContract(t *testing.T) {
 		{chatRow{ID: "pk:7", Kind: "other"},
 			`{"id":"pk:7","phone":null,"name":null,"kind":"other","last_message_at":null,"message_count":0}`},
 		{messageRow{ID: "1001", ChatID: "12025550101-1600000000@g.us", Time: tp("2026-11-29T07:15:00Z"),
-			Sender: &senderRow{ID: sp("90000000000001@lid"), Name: sp("Sam Sample")}, Type: "image",
-			RawType: ip(1), Text: sp("look"), Attachment: &attachmentRow{Kind: "image", Status: "pending",
+			Sender: &store.Sender{ID: sp("90000000000001@lid"), Name: sp("Sam Sample")}, Type: "image",
+			RawType: ip(1), Text: sp("look"), Attachment: &store.Attachment{Kind: "image", Status: "pending",
 				FileName: sp("photo.jpg"), MIMEType: sp("image/jpeg"), SizeBytes: ip(2048)}},
 			`{"id":"1001","chat_id":"12025550101-1600000000@g.us","time":"2026-11-29T07:15:00Z","from_me":false,` +
 				`"sender":{"id":"90000000000001@lid","phone":null,"name":"Sam Sample"},"type":"image","raw_type":1,"text":"look",` +
@@ -85,15 +86,15 @@ func TestChatText(t *testing.T) {
 
 func TestMessageText(t *testing.T) {
 	got := render(t, output.Text,
-		messageRow{Time: tp("2026-11-30T18:04:00Z"), Sender: &senderRow{Name: sp("Alex Example")}, Type: "text",
+		messageRow{Time: tp("2026-11-30T18:04:00Z"), Sender: &store.Sender{Name: sp("Alex Example")}, Type: "text",
 			Text: sp("see you at 6\nbring the map")},
 		messageRow{Time: tp("2026-11-30T18:05:00Z"), FromMe: true, Type: "image", Text: sp("the view"),
-			Attachment: &attachmentRow{Kind: "image", Status: "pending", FileName: sp("photo.jpg")}},
-		messageRow{Time: tp("2026-11-30T18:06:00Z"), Sender: &senderRow{Phone: sp("12025550102")}, Type: "document",
-			Attachment: &attachmentRow{Kind: "document", Status: "available", FileName: sp("plan.pdf")}},
+			Attachment: &store.Attachment{Kind: "image", Status: "pending", FileName: sp("photo.jpg")}},
+		messageRow{Time: tp("2026-11-30T18:06:00Z"), Sender: &store.Sender{Phone: sp("12025550102")}, Type: "document",
+			Attachment: &store.Attachment{Kind: "document", Status: "available", FileName: sp("plan.pdf")}},
 		messageRow{Type: "system"},
-		messageRow{Time: tp("2026-11-30T18:07:00Z"), Sender: &senderRow{ID: sp("90000000000001@lid")}, Type: "unknown", RawType: ip(99)},
-		messageRow{Time: tp("2026-11-30T18:08:00Z"), Sender: &senderRow{Name: sp("שירה")}, Type: "text",
+		messageRow{Time: tp("2026-11-30T18:07:00Z"), Sender: &store.Sender{ID: sp("90000000000001@lid")}, Type: "unknown", RawType: ip(99)},
+		messageRow{Time: tp("2026-11-30T18:08:00Z"), Sender: &store.Sender{Name: sp("שירה")}, Type: "text",
 			Text: sp("שלום 👋 \u202eevil\x07")},
 	)
 	want := "" +

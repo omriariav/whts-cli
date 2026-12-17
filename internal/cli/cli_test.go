@@ -52,7 +52,7 @@ func TestMainHelpListsCommands(t *testing.T) {
 
 func TestNotImplemented(t *testing.T) {
 	for _, args := range [][]string{
-		{"chats"}, {"messages", "12025550100@s.whatsapp.net"}, {"search", "hello"},
+		{"search", "hello"},
 		{"export-media", "12025550100@s.whatsapp.net", "--out", "x"},
 	} {
 		args = append(args, "--db-dir", t.TempDir())
@@ -107,7 +107,7 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestTextFormatErrors(t *testing.T) {
-	code, _, errb := runCLI(t, "--format", "text", "chats", "--db-dir", t.TempDir())
+	code, _, errb := runCLI(t, "--format", "text", "search", "q", "--db-dir", t.TempDir())
 	if code != 7 || !strings.HasPrefix(errb, "whts: not_implemented: ") {
 		t.Errorf("exit %d stderr %q", code, errb)
 	}
@@ -228,7 +228,8 @@ func TestCountsMustBePositive(t *testing.T) {
 			t.Errorf("%q: exit %d stderr %q", args, code, errb)
 		}
 	}
-	if code, _, _ := runCLI(t, "chats", "--max", "1", "--db-dir", t.TempDir()); code != 7 {
+	// Accepted: the run gets past parsing and fails on the empty folder.
+	if code, _, _ := runCLI(t, "chats", "--max", "1", "--db-dir", t.TempDir()); code != 3 {
 		t.Errorf("--max 1 rejected: exit %d", code)
 	}
 }

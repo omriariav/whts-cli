@@ -362,3 +362,19 @@ func TestLargeFull(t *testing.T) {
 		t.Fatalf("messages = %d", got)
 	}
 }
+
+func TestNullJIDAndChannelChats(t *testing.T) {
+	f := Build(t, Standard())
+	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWACHATSESSION WHERE ZCONTACTJID IS NULL"); got != 1 {
+		t.Fatalf("chats without a jid = %d", got)
+	}
+	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION WHERE c.ZCONTACTJID IS NULL"); got != 1 {
+		t.Fatalf("messages in the jid-less chat = %d", got)
+	}
+	if got := query1[int](t, f.MainPath(), "SELECT count(*) FROM ZWACHATSESSION WHERE ZCONTACTJID LIKE '%@newsletter'"); got != 1 {
+		t.Fatalf("channel chats = %d", got)
+	}
+	if got := query1[int](t, f.MainPath(), "SELECT ZSESSIONTYPE FROM ZWACHATSESSION WHERE ZCONTACTJID = ?", JIDChannel); got != SessionChannel {
+		t.Fatalf("channel session type = %d", got)
+	}
+}

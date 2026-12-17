@@ -15,9 +15,10 @@ const (
 	JIDNumber   = "12125550103@s.whatsapp.net" // name is only a phone number
 	JIDGroup    = "120363000000000001@g.us"
 	JIDStatus   = "status@broadcast"
-	JIDTexts    = "12125550106@s.whatsapp.net" // unusual text
-	JIDMallory  = "12125550107@s.whatsapp.net" // hostile media paths
-	JIDLidChat  = "100000000000033@lid"        // a direct chat stored under an @lid JID
+	JIDTexts    = "12125550106@s.whatsapp.net"    // unusual text
+	JIDMallory  = "12125550107@s.whatsapp.net"    // hostile media paths
+	JIDLidChat  = "100000000000033@lid"           // a direct chat stored under an @lid JID
+	JIDChannel  = "120363000000000002@newsletter" // a channel
 
 	JIDCarol      = "12125550104@s.whatsapp.net" // group member with a phone JID
 	JIDDaveLID    = "100000000000011@lid"        // group member, mapped in LID.sqlite
@@ -104,12 +105,21 @@ func Standard() Spec {
 		{Text: Ptr("lidchat-hello-7e14 a direct chat under a lid"), Date: At(70 * time.Minute), Sender: JIDLidChat},
 	}}
 
+	// A chat whose ZCONTACTJID is NULL: the output contract names it pk:<number>.
+	noJID := Chat{Name: "Nameless Thread", Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("nojid-note-1a9c a chat without any jid"), Date: At(80 * time.Minute)},
+	}}
+	// A channel. Its session type is assumed (5); to the tool anything but direct or group is "other".
+	channel := Chat{JID: JIDChannel, Name: "Fixture Channel", Type: SessionChannel, Messages: []Message{
+		{Text: Ptr("channel-post-5d82 an update from a channel"), Date: At(90 * time.Minute), Sender: JIDChannel},
+	}}
+
 	return Spec{
 		WAL: WALClean,
 		LID: LIDPresent,
 		LIDRows: []LIDRow{
 			{Phone: PhoneDave, Identifier: JIDDaveLID},
-			{Phone: "+1 (212) 555-0108", Identifier: "100000000000033@lid:7"}, // formatted, with a device part
+			{Phone: "+1 (212) 555-0108", Identifier: "100000000000033:7@lid"}, // formatted, with a device part
 			{Phone: "not a number", Identifier: "garbage"},                    // skipped by any sane reader
 		},
 		PushNames: []PushName{
@@ -117,7 +127,7 @@ func Standard() Spec {
 			{JID: JIDUnmappedID, Name: "Ghost Pushname"},
 			{JID: JIDLidChat, Name: "Erin Pushname"},
 		},
-		Chats: []Chat{alice, pushOnly, numberOnly, group, status, texts, mallory, lidChat},
+		Chats: []Chat{alice, pushOnly, numberOnly, group, status, texts, mallory, lidChat, noJID, channel},
 	}
 }
 

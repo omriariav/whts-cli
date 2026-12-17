@@ -158,7 +158,7 @@ func (w *writer) populate(t testing.TB) {
 	}
 	for i, c := range w.spec.Chats {
 		w.chatPK[c.JID] = i + 1
-		w.insert(t, TChat, row{"Z_PK": i + 1, "ZCONTACTJID": c.JID, "ZPARTNERNAME": nullStr(c.Name),
+		w.insert(t, TChat, row{"Z_PK": i + 1, "ZCONTACTJID": nullStr(c.JID), "ZPARTNERNAME": nullStr(c.Name),
 			"ZSESSIONTYPE": c.Type, "ZUNREADCOUNT": 0, "ZARCHIVED": 0})
 		for _, m := range c.Members {
 			pk := w.nextMember

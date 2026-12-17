@@ -83,6 +83,10 @@ var allowedImportPrefixes = []string{"modernc.org/sqlite", "golang.org/x/sys"}
 
 // Standard-library packages that reach the network (or run other programs) and so
 // may not appear in the tool's own, non-test code.
+//
+// This checks OUR imports only. net and os/exec are still reachable through
+// dependencies (modernc.org/libc, github.com/google/uuid), so a passing scan does
+// not prove the binary contains no network code; it proves our code never asks for it.
 var forbiddenImports = map[string]string{
 	"net": "network access", "net/http": "network access", "net/http/httputil": "network access",
 	"net/http/pprof": "network listener", "net/rpc": "network access", "net/rpc/jsonrpc": "network access",
@@ -105,7 +109,14 @@ var (
 	pseudoVersion = regexp.MustCompile(`v\d+\.\d+\.\d+-(?:[0-9A-Za-z.]+\.)?\d{14}-[0-9a-f]{12}`)
 	uuidText      = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	fictional     = regexp.MustCompile(`^1?\d{3}55501\d\d$`) // +1 NXX 555 0100-0199
-	idSuffixes    = []string{"@lid", "@g.us", "@broadcast", "@newsletter", "@s.whatsapp.net"}
+	// A JID with digits before the @: phone-number, group, channel or lid ids.
+	jidDigits = regexp.MustCompile(`(\d[\d\-]{3,40})(?::\d+)?@(s\.whatsapp\.net|c\.us|broadcast|lid|g\.us|newsletter)\b`)
+	// Obviously invented shapes for ids that are not phone numbers.
+	inventedLID   = regexp.MustCompile(`^10{12}\d\d$`)              // 1, twelve zeros, two digits
+	inventedGroup = regexp.MustCompile(`^1203630{8,}\d{1,4}$`)      // 120363, zeros, a short counter
+	oldStyleGroup = regexp.MustCompile(`^1?\d{3}55501\d\d-\d{10}$`) // fictional phone + timestamp
+	// National numbers with separators and no plus sign: three groups, ten digits.
+	nationalPhone = regexp.MustCompile(`(?:^|\D)(?:\(\d{3}\)[ .\-]?|\d{3}[ .\-])\d{3}[ .\-]\d{4}(?:\D|$)`)
 	disclaimer    = regexp.MustCompile(`(?i)not\s+affiliated\s+with[^.]*whatsapp`)
 )
 
@@ -246,6 +257,19 @@ func textFindings(line string) []string {
 	line = pseudoVersion.ReplaceAllString(line, "VERSION")
 	line = uuidText.ReplaceAllString(line, "UUID")
 	var out []string
+	// JIDs first, each judged by what it identifies; then removed from the line so
+	// the generic rules below do not judge the same digits again.
+	for _, m := range jidDigits.FindAllStringSubmatch(line, -1) {
+		if !inventedID(m[1], m[2]) {
+			out = append(out, "JID with a real-looking id (use the invented shapes from internal/fixture)")
+		}
+	}
+	line = jidDigits.ReplaceAllString(line, "JID")
+	for _, m := range nationalPhone.FindAllString(line, -1) {
+		if d := digitsOf(m); len(d) == 10 && !fictional.MatchString(d) {
+			out = append(out, "national phone number outside the fictional 555 01xx range")
+		}
+	}
 	for _, m := range explicitPhone.FindAllString(line, -1) {
 		d := digitsOf(m)
 		if len(d) >= 8 && !fictional.MatchString(d) && allowedNumbers[d] == "" {
@@ -254,7 +278,7 @@ func textFindings(line string) []string {
 	}
 	for _, loc := range bareDigits.FindAllStringIndex(line, -1) {
 		d := line[loc[0]:loc[1]]
-		if fictional.MatchString(d) || allowedNumbers[d] != "" || hasIDSuffix(line[loc[1]:]) {
+		if fictional.MatchString(d) || allowedNumbers[d] != "" {
 			continue
 		}
 		out = append(out, "long digit run outside the fictional range (phone number?)")
@@ -285,11 +309,19 @@ func digitsOf(s string) string {
 	return b.String()
 }
 
-func hasIDSuffix(rest string) bool {
-	for _, s := range idSuffixes {
-		if strings.HasPrefix(rest, s) {
-			return true
-		}
+// inventedID reports whether the digits before @domain are an obviously invented
+// id: a fictional phone number for phone-number JIDs, and the fixture's shapes for
+// lid, group and channel ids.
+func inventedID(id, domain string) bool {
+	switch domain {
+	case "s.whatsapp.net", "c.us", "broadcast":
+		return fictional.MatchString(id)
+	case "lid":
+		return inventedLID.MatchString(id)
+	case "g.us":
+		return inventedGroup.MatchString(id) || oldStyleGroup.MatchString(id)
+	case "newsletter":
+		return inventedGroup.MatchString(id)
 	}
 	return false
 }
@@ -671,5 +703,79 @@ func TestScanInsideGitCheckout(t *testing.T) {
 	}
 	if strings.Contains(cf[0].String(), "415") {
 		t.Errorf("finding repeats the matched text: %v", cf[0])
+	}
+}
+
+// mk joins fragments at run time, so this file never holds a real-looking id
+// whole (the scan reads this file too).
+func mk(parts ...string) string { return strings.Join(parts, "") }
+
+// Real-looking ids.
+var realJIDs = map[string]string{
+	"phone jid":         mk("1415", "867", "5309", "@s.whatsapp.net"),
+	"phone jid, device": mk("1415", "867", "5309", ":12", "@s.whatsapp.net"),
+	"legacy phone jid":  mk("1415", "867", "5309", "@c.us"),
+	"broadcast list":    mk("1415", "867", "5309", "@broadcast"),
+	"short phone jid":   mk("3725", "5501", "@s.whatsapp.net"),
+	"lid":               mk("2468", "0135", "7902", "468", "@lid"),
+	"lid, device":       mk("2468", "0135", "7902", "468", ":3", "@lid"),
+	"lid, near shape":   mk("1000", "0000", "0000", "99", "@lid"), // one zero too few
+	"group":             mk("1203", "6304", "1234", "5678", "90", "@g.us"),
+	"old-style group":   mk("1415", "867", "5309", "-1600", "000000", "@g.us"),
+	"channel":           mk("1203", "6304", "1234", "5678", "91", "@newsletter"),
+	"group, near shape": mk("1203", "63", "1234", "5678", "9012", "3", "@g.us"),
+}
+
+var inventedJIDs = []string{
+	"12125550101@s.whatsapp.net", "12125550199:7@s.whatsapp.net", "12125550101@c.us", "12125550150@broadcast",
+	"100000000000011@lid", "100000000000033:7@lid",
+	"120363000000000001@g.us", "12125550101-1600000000@g.us", "120363000000000002@newsletter",
+	"status@broadcast", // no digits, so nothing to judge
+}
+
+func TestScanCatchesRealLookingJIDs(t *testing.T) {
+	for name, jid := range realJIDs {
+		fs := scan(t, map[string]string{"a.md": "chat " + jid + " seen\n"})
+		if !hasRule(fs, "a.md", "JID") {
+			t.Errorf("%s: not caught: %v", name, fs)
+		}
+		for _, f := range fs {
+			if strings.Contains(f.String(), jid) || strings.Contains(f.String(), "5309") {
+				t.Errorf("%s: finding repeats the id: %v", name, f)
+			}
+		}
+	}
+	// In Go source and quoted, too.
+	fs := scan(t, map[string]string{"b.go": "package b\n\nvar x = \"" + realJIDs["phone jid"] + "\"\n"})
+	if !hasRule(fs, "b.go", "JID") {
+		t.Errorf("jid in Go source not caught: %v", fs)
+	}
+}
+
+func TestScanAcceptsInventedJIDs(t *testing.T) {
+	for _, jid := range inventedJIDs {
+		if fs := scan(t, map[string]string{"a.md": "chat " + jid + " seen\n"}); len(fs) != 0 {
+			t.Errorf("%s flagged: %v", jid, fs)
+		}
+	}
+}
+
+func TestScanCatchesNationalNumbers(t *testing.T) {
+	for _, n := range []string{
+		"(415) 867-" + "5309", "(415)867-" + "5309", "415-867-" + "5309", "415.867." + "5309", "415 867 " + "5309",
+		"1-415-867-" + "5309", // country digit, no plus
+	} {
+		fs := scan(t, map[string]string{"a.md": "call " + n + " now\n"})
+		if !hasRule(fs, "a.md", "national phone") {
+			t.Errorf("%q not caught: %v", n, fs)
+		}
+	}
+	for _, ok := range []string{
+		"(212) 555-0123", "212-555-0199", "212 555 0100", // fictional range
+		"2024-03-01 09:00:00", "version 1.2.3", "192.168.100.200", "id 123-45-6789", "1 234 5678", "0 1234 567 890 12",
+	} {
+		if fs := scan(t, map[string]string{"a.md": "text " + ok + " text\n"}); len(fs) != 0 {
+			t.Errorf("%q flagged: %v", ok, fs)
+		}
 	}
 }

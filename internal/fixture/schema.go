@@ -66,9 +66,10 @@ var tables = []table{
 
 // Session types as observed. Anything else is "other" to the tool.
 const (
-	SessionDirect = 0
-	SessionGroup  = 1
-	SessionStatus = 3 // status/broadcast lists: neither direct nor group
+	SessionDirect  = 0
+	SessionGroup   = 1
+	SessionStatus  = 3 // status/broadcast lists: neither direct nor group
+	SessionChannel = 5 // channels; the value is assumed, any other number behaves as "other"
 )
 
 // Message types as observed. They may change with app updates.

@@ -24,7 +24,7 @@ func Status(dbDir, storedPath string, size *int64) string {
 	}
 	return withParent(dbDir, storedPath, func(parent int, leaf string) string {
 		var st unix.Stat_t
-		if err := unix.Fstatat(parent, leaf, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if err := retryInterrupted(func() error { return unix.Fstatat(parent, leaf, &st, unix.AT_SYMLINK_NOFOLLOW) }); err != nil {
 			return failure(err)
 		}
 		if st.Mode&unix.S_IFMT != unix.S_IFREG {
@@ -67,7 +67,8 @@ func withParent(dbDir, storedPath string, fn func(parent int, leaf string) strin
 			return Refused
 		}
 	}
-	parent, err := unix.Open(dbDir, dirFlags, 0)
+	// Only the explicitly selected database directory may be a link.
+	parent, err := openAt(unix.AT_FDCWD, dbDir, dirFlags&^unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return failure(err)
 	}
@@ -76,7 +77,7 @@ func withParent(dbDir, storedPath string, fn func(parent int, leaf string) strin
 		if part == "" || part == "." {
 			continue
 		}
-		next, err := unix.Openat(parent, part, dirFlags, 0)
+		next, err := openAt(parent, part, dirFlags, 0)
 		if err != nil {
 			return failure(err)
 		}
@@ -84,4 +85,22 @@ func withParent(dbDir, storedPath string, fn func(parent int, leaf string) strin
 		parent = next
 	}
 	return fn(parent, leaf)
+}
+
+func retryInterrupted(call func() error) error {
+	for {
+		if err := call(); !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
+}
+
+func openAt(parent int, name string, flags int, mode uint32) (int, error) {
+	var fd int
+	err := retryInterrupted(func() error {
+		var err error
+		fd, err = unix.Openat(parent, name, flags, mode)
+		return err
+	})
+	return fd, err
 }

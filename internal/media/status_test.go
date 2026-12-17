@@ -1,6 +1,7 @@
 package media
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -109,4 +110,32 @@ func TestReadOnlyTree(t *testing.T) {
 			t.Fatal("expected a regular file")
 		}
 	})
+}
+
+func TestLinkedDatabaseDirectory(t *testing.T) {
+	f := fixture.Build(t, fixture.Standard())
+	linked := filepath.Join(t.TempDir(), "selected")
+	must(t, os.Symlink(f.Dir, linked))
+	if got := Status(linked, "Media/alice-9c4/photo-one.jpg", nil); got != Available {
+		t.Fatalf("user-selected symlink: %s", got)
+	}
+	if got := Status(linked, "Media/mallory-3b/link-out.jpg", nil); got != Refused {
+		t.Fatalf("stored symlink: %s", got)
+	}
+}
+
+func TestRetryInterrupted(t *testing.T) {
+	for _, last := range []error{nil, unix.ENOENT} {
+		calls := 0
+		err := retryInterrupted(func() error {
+			calls++
+			if calls < 3 {
+				return unix.EINTR
+			}
+			return last
+		})
+		if calls != 3 || !errors.Is(err, last) {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+	}
 }

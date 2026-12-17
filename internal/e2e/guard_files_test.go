@@ -546,26 +546,30 @@ func TestGuardLeavesNeighboursAlone(t *testing.T) {
 		t.Errorf("listing Containers: exit %d, %q, %q", res.Exit, res.Stdout, res.Stderr)
 	}
 	// Ordinary work still works: write next to the blocked folders, rename the neighbours.
-	for name, argv := range map[string][]string{
-		"write a file in Group Containers":   {"/usr/bin/touch", w.path("Library/Group Containers/new.txt")},
-		"write a file in Containers":         {"/usr/bin/touch", w.path("Library/Containers/new.txt")},
-		"write a file in Library":            {"/usr/bin/touch", w.path("Library/new.txt")},
-		"write in HOME":                      {"/usr/bin/touch", w.path("new.txt")},
-		"make a folder in Group Containers":  {"/bin/mkdir", w.path("Library/Group Containers/group.com.example.new")},
-		"rename a neighbour":                 {"/bin/mv", w.path("Library/Group Containers/group.com.example.notes"), w.path("Library/Group Containers/group.com.example.notes2")},
-		"rename it back":                     {"/bin/mv", w.path("Library/Group Containers/group.com.example.notes2"), w.path("Library/Group Containers/group.com.example.notes")},
-		"copy a neighbour":                   {"/bin/cp", w.path("notes.txt"), w.path("notes-copy.txt")},
-		"work in TMPDIR":                     {"/usr/bin/touch", filepath.Join(w.tmp, "scratch")},
-		"read the system":                    {"/bin/cat", "/etc/hosts"},
-		"read the tool":                      {"/usr/bin/file", binary(t)},
-		"sqlite on a database of one's own":  {"/usr/bin/sqlite3", filepath.Join(w.work, "own.db"), "create table t(a); insert into t values (1)"},
-		"hard link a neighbour":              {"/bin/ln", w.path("notes.txt"), w.path("notes-link")},
-		"symlink to a neighbour":             {"/bin/ln", "-s", w.path("notes.txt"), w.path("notes-sym")},
-		"remove what was made":               {"/bin/rm", "-f", w.path("new.txt")},
-		"remove what was made in Containers": {"/bin/rm", "-f", w.path("Library/Containers/new.txt")},
+	// The steps run in this order: the rename back needs the first rename to have happened.
+	for _, step := range []struct {
+		name string
+		argv []string
+	}{
+		{"write a file in Group Containers", []string{"/usr/bin/touch", w.path("Library/Group Containers/new.txt")}},
+		{"write a file in Containers", []string{"/usr/bin/touch", w.path("Library/Containers/new.txt")}},
+		{"write a file in Library", []string{"/usr/bin/touch", w.path("Library/new.txt")}},
+		{"write in HOME", []string{"/usr/bin/touch", w.path("new.txt")}},
+		{"make a folder in Group Containers", []string{"/bin/mkdir", w.path("Library/Group Containers/group.com.example.new")}},
+		{"rename a neighbour", []string{"/bin/mv", w.path("Library/Group Containers/group.com.example.notes"), w.path("Library/Group Containers/group.com.example.notes2")}},
+		{"rename it back", []string{"/bin/mv", w.path("Library/Group Containers/group.com.example.notes2"), w.path("Library/Group Containers/group.com.example.notes")}},
+		{"copy a neighbour", []string{"/bin/cp", w.path("notes.txt"), w.path("notes-copy.txt")}},
+		{"work in TMPDIR", []string{"/usr/bin/touch", filepath.Join(w.tmp, "scratch")}},
+		{"read the system", []string{"/bin/cat", "/etc/hosts"}},
+		{"read the tool", []string{"/usr/bin/file", binary(t)}},
+		{"sqlite on a database of one's own", []string{"/usr/bin/sqlite3", filepath.Join(w.work, "own.db"), "create table t(a); insert into t values (1)"}},
+		{"hard link a neighbour", []string{"/bin/ln", w.path("notes.txt"), w.path("notes-link")}},
+		{"symlink to a neighbour", []string{"/bin/ln", "-s", w.path("notes.txt"), w.path("notes-sym")}},
+		{"remove what was made", []string{"/bin/rm", "-f", w.path("new.txt")}},
+		{"remove what was made in Containers", []string{"/bin/rm", "-f", w.path("Library/Containers/new.txt")}},
 	} {
-		if res := w.guard(argv...); res.Exit != 0 {
-			t.Errorf("%s: exit %d, stderr %q", name, res.Exit, res.Stderr)
+		if res := w.guard(step.argv...); res.Exit != 0 {
+			t.Errorf("%s: exit %d, stderr %q", step.name, res.Exit, res.Stderr)
 		}
 	}
 }

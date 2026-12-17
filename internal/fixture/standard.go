@@ -25,6 +25,20 @@ const (
 	JIDUnmappedID = "100000000000022@lid"        // group member, never mapped
 	PhoneDave     = "12125550105"
 	PhoneErin     = "12125550108"
+
+	// Added for the chats/messages review: appended after the original chats so
+	// existing primary keys do not move.
+	JIDTwin      = "12125550111@s.whatsapp.net" // shared by two chat rows
+	PhoneFrida   = "12125550112"                // saved chat under the phone JID; also known as FridaLID
+	JIDFrida     = PhoneFrida + "@s.whatsapp.net"
+	JIDFridaLID  = "100000000000044@lid" // a group member under @lid whose phone has a saved chat
+	PhoneGus     = "12125550113"
+	JIDGusPhone  = PhoneGus + "@s.whatsapp.net" // a group member under the phone JID ...
+	JIDGusLID    = "100000000000055@lid"        // ... whose saved chat is under the @lid
+	JIDMapGroup  = "120363000000000003@g.us"
+	JIDCaptions  = "12125550114@s.whatsapp.net"
+	JIDTypedText = "12125550115@s.whatsapp.net"
+	JIDUnknowns  = "12125550116@s.whatsapp.net"
 )
 
 // LargeJID is the id of the single chat Large builds.
@@ -117,6 +131,8 @@ func Standard() Spec {
 		{Text: Ptr("channel-post-5d82 an update from a channel"), Date: At(90 * time.Minute), Sender: JIDChannel},
 	}}
 
+	extra := extraChats()
+
 	return Spec{
 		WAL: WALClean,
 		LID: LIDPresent,
@@ -124,14 +140,77 @@ func Standard() Spec {
 			{Phone: PhoneDave, Identifier: JIDDaveLID},
 			{Phone: "+1 (212) 555-0108", Identifier: "100000000000033:7@lid"}, // formatted, with a device part
 			{Phone: "not a number", Identifier: "garbage"},                    // skipped by any sane reader
+			{Phone: PhoneFrida, Identifier: JIDFridaLID},
+			{Phone: PhoneGus, Identifier: JIDGusLID},
 		},
 		PushNames: []PushName{
 			{JID: JIDPushOnly, Name: "Bobby Pushname"},
 			{JID: JIDUnmappedID, Name: "Ghost Pushname"},
 			{JID: JIDLidChat, Name: "Erin Pushname"},
 		},
-		Chats: []Chat{alice, pushOnly, numberOnly, group, status, texts, mallory, lidChat, noJID, channel},
+		Chats: append([]Chat{alice, pushOnly, numberOnly, group, status, texts, mallory, lidChat, noJID, channel}, extra...),
 	}
+}
+
+// extraChats are the cases from the PR 4 review. They are separate chats so that
+// the original chats keep their primary keys.
+func extraChats() []Chat {
+	img := func(path, title string) *Media {
+		return &Media{Path: Ptr(path), Title: title, Size: 31, File: FileRegular}
+	}
+	at := func(i int) *time.Time { return At(time.Duration(100+i) * time.Minute) }
+
+	// Two chat rows with one JID: a selector by id matches both.
+	twinOne := Chat{JID: JIDTwin, Name: "Twin One", Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("twin-first-3c90 message in the first row"), Date: at(0), Sender: JIDTwin},
+	}}
+	twinTwo := Chat{JID: JIDTwin, Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("twin-second-71ea message in the second row"), Date: at(1), Sender: JIDTwin},
+	}}
+
+	// A saved chat under the phone JID, for a group member that only has an @lid.
+	frida := Chat{JID: JIDFrida, Name: "Frida Example", Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("frida-direct-a418 hello from the phone-jid chat"), Date: at(2), Sender: JIDFrida},
+	}}
+	// The reverse: the saved chat is under the @lid, the group member under the phone JID.
+	gus := Chat{JID: JIDGusLID, Name: "Gus Example", Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("gus-direct-5be3 hello from the lid chat"), Date: at(3), Sender: JIDGusLID},
+	}}
+	mapGroup := Chat{JID: JIDMapGroup, Name: "Mapping Group", Type: SessionGroup,
+		Members: []Member{{JID: JIDFridaLID}, {JID: JIDGusPhone}},
+		Messages: []Message{
+			{Text: Ptr("mapgroup-frida-c207 sender is an lid with a phone chat"), Date: at(4), Sender: JIDMapGroup, Member: JIDFridaLID},
+			{Text: Ptr("mapgroup-gus-9d14 sender is a phone jid with an lid chat"), Date: at(5), Sender: JIDMapGroup, Member: JIDGusPhone},
+		}}
+
+	captions := Chat{JID: JIDCaptions, Name: "Caption Cases", Type: SessionDirect, Messages: []Message{
+		{Date: at(6), Type: TypeImage, Sender: JIDCaptions, Media: img("Media/caption-7c/title-only.jpg", "title-only-caption-3a1")},
+		{Text: Ptr("text-and-title-text-9b2 the caption in ZTEXT"), Date: at(7), Type: TypeImage, Sender: JIDCaptions,
+			Media: img("Media/caption-7c/both.jpg", "text-and-title-title-4c8")},
+		{Text: Ptr("text-only-caption-1d7 no title stored"), Date: at(8), Type: TypeImage, Sender: JIDCaptions,
+			Media: img("Media/caption-7c/text-only.jpg", "")},
+		{Date: at(9), Type: TypeDocument, Sender: JIDCaptions, Media: img("Media/caption-7c/report.pdf", "report-title-8e5")},
+	}}
+
+	// Text that merely looks like an address or an id must stay text.
+	typed := Chat{JID: JIDTypedText, Name: "Typed Text", Type: SessionDirect, Messages: []Message{
+		{Text: Ptr("typed-lunch-2f6 lunch@bot"), Date: at(10), Sender: JIDTypedText},
+		{Text: Ptr("typed-lid-8a0 meet me@lid tonight"), Date: at(11), Sender: JIDTypedText},
+		{Text: Ptr("typed-jid-d71 ping x@s.whatsapp.net or y@g.us"), Date: at(12), Sender: JIDTypedText},
+		{Text: Ptr("typed-pk-b49 pk:7 is not a selector here"), Date: at(13), FromMe: true},
+	}}
+
+	// A media row on a type nobody knows, with a MIME type (stored in ZVCARDSTRING).
+	unknowns := Chat{JID: JIDUnknowns, Name: "Unknown Types", Type: SessionDirect, Messages: []Message{
+		{Date: at(14), Type: TypeUnknown, Sender: JIDUnknowns,
+			Media: &Media{Path: Ptr("Media/unknown-5d/clip.bin"), VCard: "image/jpeg", Size: 31, File: FileRegular}},
+		{Text: Ptr("unknown-mime-e83 junk mime on an unknown type"), Date: at(15), Type: TypeUnknown, Sender: JIDUnknowns,
+			Media: &Media{Path: Ptr("Media/unknown-5d/other.bin"), VCard: "not a mime", Size: 31, File: FileRegular}},
+		{Date: at(16), Type: TypeUnknown, Sender: JIDUnknowns,
+			Media: &Media{Path: Ptr("Media/unknown-5d/pending.bin"), VCard: "video/mp4", Size: 2048, File: FileMissing}},
+	}}
+
+	return []Chat{twinOne, twinTwo, frida, gus, mapGroup, captions, typed, unknowns}
 }
 
 func hostile(label, path string, kind FileKind) Message {

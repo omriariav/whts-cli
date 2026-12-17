@@ -379,3 +379,77 @@ func TestNullJIDAndChannelChats(t *testing.T) {
 		t.Fatalf("channel session type = %d", got)
 	}
 }
+
+// Cases added for the chats/messages review sit after the original chats, so the
+// keys other seats' tests may have pinned do not move.
+func TestOriginalKeysDoNotMove(t *testing.T) {
+	f := Build(t, Standard())
+	pk := func(q string, args ...any) int { return query1[int](t, f.MainPath(), q, args...) }
+	if got := pk("SELECT Z_PK FROM ZWAMESSAGE WHERE ZTEXT LIKE 'alice-hello-7a21%'"); got != 1 {
+		t.Errorf("first message pk = %d", got)
+	}
+	if got := pk("SELECT Z_PK FROM ZWAMESSAGE WHERE ZTEXT = ?", WALOnlyText); got != 11 {
+		t.Errorf("WAL-only message pk = %d", got)
+	}
+	if got := pk("SELECT Z_PK FROM ZWACHATSESSION WHERE ZCONTACTJID = ?", JIDChannel); got != 10 {
+		t.Errorf("channel chat pk = %d", got)
+	}
+	if got := pk("SELECT Z_PK FROM ZWAMESSAGE WHERE ZTEXT LIKE 'channel-post-5d82%'"); got != 37 {
+		t.Errorf("channel message pk = %d", got)
+	}
+	if got := pk("SELECT min(Z_PK) FROM ZWACHATSESSION WHERE ZCONTACTJID = ?", JIDTwin); got != 11 {
+		t.Errorf("first added chat pk = %d", got)
+	}
+}
+
+func TestReviewCases(t *testing.T) {
+	f := Build(t, Standard())
+	db := func(q string, args ...any) int { return query1[int](t, f.MainPath(), q, args...) }
+	if got := db("SELECT count(*) FROM ZWACHATSESSION WHERE ZCONTACTJID = ?", JIDTwin); got != 2 {
+		t.Errorf("chats sharing one jid = %d", got)
+	}
+	// Caption only in ZTITLE; in both; in ZTEXT only.
+	if got := db("SELECT count(*) FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM WHERE m.ZTEXT IS NULL AND i.ZTITLE = 'title-only-caption-3a1'"); got != 1 {
+		t.Errorf("title-only image = %d", got)
+	}
+	if got := db("SELECT count(*) FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM WHERE m.ZTEXT IS NOT NULL AND i.ZTITLE IS NOT NULL AND m.ZTEXT LIKE 'text-and-title%'"); got != 1 {
+		t.Errorf("image with text and title = %d", got)
+	}
+	if got := db("SELECT count(*) FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM WHERE m.ZTEXT LIKE 'text-only-caption%' AND i.ZTITLE IS NULL"); got != 1 {
+		t.Errorf("image with text only = %d", got)
+	}
+	// An @lid group member whose phone has a saved chat, and the reverse.
+	if got := db("SELECT count(*) FROM ZWAGROUPMEMBER WHERE ZMEMBERJID = ? AND ZCONTACTNAME IS NULL", JIDFridaLID); got != 1 {
+		t.Errorf("lid member = %d", got)
+	}
+	if got := db("SELECT count(*) FROM ZWACHATSESSION WHERE ZCONTACTJID = ? AND ZPARTNERNAME = 'Frida Example'", JIDFrida); got != 1 {
+		t.Errorf("phone chat of the lid member = %d", got)
+	}
+	if got := db("SELECT count(*) FROM ZWAGROUPMEMBER WHERE ZMEMBERJID = ?", JIDGusPhone); got != 1 {
+		t.Errorf("phone member = %d", got)
+	}
+	if got := db("SELECT count(*) FROM ZWACHATSESSION WHERE ZCONTACTJID = ? AND ZPARTNERNAME = 'Gus Example'", JIDGusLID); got != 1 {
+		t.Errorf("lid chat of the phone member = %d", got)
+	}
+	lid := func(q string, args ...any) int { return query1[int](t, filepath.Join(f.Dir, LIDName), q, args...) }
+	if got := lid("SELECT count(*) FROM ZWAZACCOUNT WHERE (ZPHONENUMBER = ? AND ZIDENTIFIER = ?) OR (ZPHONENUMBER = ? AND ZIDENTIFIER = ?)",
+		PhoneFrida, JIDFridaLID, PhoneGus, JIDGusLID); got != 2 {
+		t.Errorf("lid rows for the two cases = %d", got)
+	}
+	// Typed text that looks like ids stays plain text.
+	for _, text := range []string{"typed-lunch-2f6 lunch@bot", "typed-lid-8a0 meet me@lid tonight"} {
+		if got := db("SELECT count(*) FROM ZWAMESSAGE WHERE ZTEXT = ?", text); got != 1 {
+			t.Errorf("typed text %q = %d", text, got)
+		}
+	}
+	// A media row on an unknown type, with a MIME-shaped value (kept in ZVCARDSTRING).
+	if got := db("SELECT count(*) FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM WHERE m.ZMESSAGETYPE = ? AND i.ZVCARDSTRING = 'image/jpeg'", TypeUnknown); got != 1 {
+		t.Errorf("unknown type with a MIME type = %d", got)
+	}
+	// Files for the present ones exist; the pending one does not.
+	for rel, want := range map[string]bool{"Media/unknown-5d/clip.bin": true, "Media/unknown-5d/pending.bin": false, "Media/caption-7c/both.jpg": true} {
+		if got := exists(filepath.Join(f.MediaRoot(), rel)); got != want {
+			t.Errorf("%s exists = %v", rel, got)
+		}
+	}
+}

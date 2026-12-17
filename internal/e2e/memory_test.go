@@ -4,7 +4,7 @@ package e2e
 // counts everything: the Go heap, SQLite's own page cache, and write buffers. A Go
 // heap sample sees only the first.
 //
-// Measured on macOS arm64 when the limits were set: streaming 200k messages peaks
+// macOS only (see skipUnlessMeasurable). Measured on macOS arm64 when the limits were set: streaming 200k messages peaks
 // at about 27 MB (12 MB for 2k, 25 MB for 20k), so the cost of ten times more data
 // is about 2 MB. The limits leave room for the runtime and SQLite moving a little,
 // and still fail on any per-row retention or on buffering the output (55 MB).
@@ -47,26 +47,46 @@ func (e Env) peakRSS(t testing.TB, args ...string) int64 {
 		if !ok {
 			t.Skip("no resource usage on this platform")
 		}
-		rss := ru.Maxrss // int64 on the 64-bit platforms we build for
-		if runtime.GOOS != "darwin" {
-			rss *= 1024 // Linux reports kilobytes, macOS bytes
-		}
-		peaks = append(peaks, rss)
+		peaks = append(peaks, ru.Maxrss) // bytes on macOS
 	}
 	slices.Sort(peaks)
 	e.assertNoSnapshots(t)
 	return peaks[1]
 }
 
-func skipShort(t *testing.T) {
+// skipUnlessMeasurable skips the memory tests anywhere but macOS, and with -short.
+//
+// whts is a macOS tool, and the numbers are only trustworthy there. On Linux the
+// child's ru_maxrss starts from the peak of the process that forked it, so every
+// run reported the peak of the test binary (649 MiB after building the 200k folder
+// under the race detector) whatever the tool did. The limits are not raised for
+// that: the tests are skipped, and macOS CI runs them.
+func skipUnlessMeasurable(t *testing.T) {
 	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("memory is measured on macOS only: on " + runtime.GOOS + " a child's peak RSS includes its parent's")
+	}
 	if testing.Short() {
 		t.Skip("200k-message memory run skipped with -short")
 	}
 }
 
+// The measurement must see the child, not the test: a small command and a large
+// one cannot report the same peak, and the test process must not be the answer.
+func TestMemoryMeasuresTheChildNotTheTest(t *testing.T) {
+	skipUnlessMeasurable(t)
+	big := sharedLarge(t, bigMessages)
+	env := newEnv(t)
+	doctor := env.peakRSS(t, "--db-dir", big.Dir, "doctor")
+	messages := env.peakRSS(t, "--db-dir", big.Dir, "messages", fixture.LargeJID)
+	t.Logf("doctor %.1f MiB, messages %.1f MiB", float64(doctor)/mib, float64(messages)/mib)
+	if doctor == messages || doctor >= messages {
+		t.Errorf("doctor and messages report %d and %d bytes: the number is not the tool's", doctor, messages)
+	}
+}
+
 func TestMemoryOfStreamingMessages(t *testing.T) {
-	skipShort(t)
+	skipUnlessMeasurable(t)
 	small, big := sharedLarge(t, smallMessages), sharedLarge(t, bigMessages)
 	for _, format := range []string{"json", "jsonl", "text"} {
 		t.Run(format, func(t *testing.T) {
@@ -88,7 +108,7 @@ func TestMemoryOfStreamingMessages(t *testing.T) {
 }
 
 func TestMemoryOfChatsAndDoctor(t *testing.T) {
-	skipShort(t)
+	skipUnlessMeasurable(t)
 	big := sharedLarge(t, bigMessages)
 	env := newEnv(t)
 	for _, cmd := range [][]string{{"chats"}, {"doctor"}} {

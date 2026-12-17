@@ -186,12 +186,24 @@ get copies in a directory you choose.
 |---|---|---|
 | `message_id` | string | |
 | `chat_id` | string | |
-| `status` | string | `copied`, `exists` (a file with the same content is already in the target), `pending`, `missing`, `refused`. |
-| `output_path` | string or null | Path of the copy, under the directory the user named. |
-| `size_bytes` | integer or null | Bytes copied. |
+| `status` | string | `copied`, `exists` (a file with the same content is already in the target), `pending`, `missing`, `refused` (the attachment statuses, see Attachment). |
+| `output_path` | string or null | The `--out` value as typed, joined with the file name (so a relative `--out` gives a relative path). Set for `copied` and `exists`, else `null`. |
+| `size_bytes` | integer or null | Size of the file in the target. Set for `copied` and `exists`, else `null`. |
+
+The argument is a message `id` (a bare decimal number) or a chat selector (anything
+else, as for `messages`). A chat gives one result per attachment in range, in time
+order. An unknown message or chat exits 6 (`not_found`). A message without an
+attachment, or a chat or range without any, is a success with zero results.
+
+`--out` is used if it exists. If it does not, only its last component is created (mode
+0700), and only when its parent exists. A missing parent, a target that is not a
+directory, or a target that is the WhatsApp folder or inside it is refused with
+`invalid_argument` (exit 2); the path is not printed.
 
 `export-media` never overwrites an existing file. When the target name is taken by a
-file with different content, it picks a new name.
+file with different content, it picks a new name. An attachment that is `pending`,
+`missing` or `refused` is reported with that status and the run continues (exit 0). A
+read or write error while copying stops the run (`io`, exit 1).
 
 ### Doctor (`doctor`)
 

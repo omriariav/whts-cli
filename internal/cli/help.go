@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -10,8 +11,9 @@ import (
 	"github.com/omriariav/whts-cli/internal/output"
 )
 
-// version is set at build time with
-// -ldflags "-X github.com/omriariav/whts-cli/internal/cli.version=v0.1.0".
+// version overrides the version from the build info when set at build time
+// with -ldflags "-X github.com/omriariav/whts-cli/internal/cli.version=v0.1.0".
+// It is not needed for go install ...@v0.1.0, which records the tag itself.
 var version = "dev"
 
 const globalHelp = "" +
@@ -69,16 +71,48 @@ func runHelp(w io.Writer, args []string) error {
 }
 
 func printVersion(w io.Writer) error {
-	rev := ""
-	if info, ok := debug.ReadBuildInfo(); ok {
+	info, _ := debug.ReadBuildInfo()
+	return writeAll(w, fmt.Sprintf("whts %s (%s, %s/%s)\n%s\n",
+		versionString(version, info), runtime.Version(), runtime.GOOS, runtime.GOARCH, Disclaimer))
+}
+
+// release matches a tagged module version (v0.1.0, v0.2.0-rc.1) and
+// pseudo matches the version Go stamps on an untagged commit.
+var (
+	release = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+	pseudo  = regexp.MustCompile(`(^|[.-])(0\.)?[0-9]{14}-[0-9a-f]{12}$`)
+)
+
+// versionString is the version --version prints: a -X override if set,
+// else the release tag the module was built at (go install ...@v0.1.0),
+// else "dev"; followed by the commit when the build recorded one, with
+// "-dirty" for uncommitted changes.
+func versionString(override string, info *debug.BuildInfo) string {
+	v := "dev"
+	rev, dirty := "", false
+	if info != nil {
+		if mv := strings.TrimSuffix(info.Main.Version, "+dirty"); release.MatchString(mv) && !pseudo.MatchString(mv) {
+			v = mv
+		}
 		for _, s := range info.Settings {
-			if s.Key == "vcs.revision" && len(s.Value) >= 12 {
-				rev = " " + s.Value[:12]
+			switch s.Key {
+			case "vcs.revision":
+				rev = s.Value
+			case "vcs.modified":
+				dirty = s.Value == "true"
 			}
 		}
 	}
-	return writeAll(w, fmt.Sprintf("whts %s%s (%s, %s/%s)\n%s\n",
-		version, rev, runtime.Version(), runtime.GOOS, runtime.GOARCH, Disclaimer))
+	if override != "" && override != "dev" {
+		v = override
+	}
+	if len(rev) >= 12 {
+		v += " " + rev[:12]
+		if dirty {
+			v += "-dirty"
+		}
+	}
+	return v
 }
 
 func writeAll(w io.Writer, s string) error {

@@ -193,7 +193,7 @@ func TestErrorsAndCleanup(t *testing.T) {
 			return &os.PathError{Op: "open", Path: dir, Err: cause}
 		})
 		err := with(ctx, dir, ChatStorage, c, 0, never)
-		if cause == os.ErrPermission {
+		if errors.Is(cause, os.ErrPermission) {
 			if !errors.Is(err, ErrAccess) || !strings.Contains(err.Error(), "Full Disk Access") {
 				t.Fatal(err)
 			}

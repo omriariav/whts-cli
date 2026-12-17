@@ -30,6 +30,7 @@ func lock(dir string, create bool) (*os.File, error) {
 	if create {
 		flags |= os.O_CREATE | os.O_EXCL
 	}
+	// #nosec G304 -- fixed marker name in a uid-checked private directory, opened with O_NOFOLLOW.
 	f, err := os.OpenFile(filepath.Join(dir, lockName), flags, 0600)
 	if err != nil {
 		return nil, err
@@ -45,7 +46,7 @@ func lock(dir string, create bool) (*os.File, error) {
 
 func owned(info os.FileInfo) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Uid == uint32(os.Getuid())
+	return ok && int64(stat.Uid) == int64(os.Getuid())
 }
 
 // Resolve symlinks before checking TMPDIR. Never create or sweep snapshots

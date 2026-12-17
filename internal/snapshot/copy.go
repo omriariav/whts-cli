@@ -37,6 +37,7 @@ func (c fileCopier) copy(ctx context.Context, src, dst string, size int64) error
 		return err
 	}
 	defer func() { _ = in.Close() }()
+	// #nosec G304 -- fixed database name in a newly created private directory, exclusive create.
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return ErrIO
@@ -69,6 +70,7 @@ func (r contextReader) Read(buf []byte) (int, error) {
 }
 
 func openSource(path string) (*os.File, error) {
+	// #nosec G304 -- the caller selects the source folder. Names are fixed and symlinks rejected.
 	return os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 }
 

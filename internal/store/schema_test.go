@@ -70,7 +70,7 @@ func TestCallbackErrorPassesThrough(t *testing.T) {
 	}
 	sentinel := errors.New("output closed")
 	err = withDB(t.Context(), dir, snapshot.ChatStorage, func(*sql.DB) error { return sentinel })
-	if err != sentinel {
+	if !errors.Is(err, sentinel) {
 		t.Fatalf("callback error changed: %v", err)
 	}
 }

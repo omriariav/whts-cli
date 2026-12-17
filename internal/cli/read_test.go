@@ -128,6 +128,13 @@ func TestMessagesJSON(t *testing.T) {
 	types := map[string]bool{}
 	for i, m := range env.Items {
 		types[m.Type] = true
+		if a := m.Attachment; a != nil {
+			switch a.Status {
+			case "available", "pending", "missing", "refused":
+			default:
+				t.Errorf("message %s: attachment status %q", m.ID, a.Status)
+			}
+		}
 		if m.ChatID != fixture.JIDAlice {
 			t.Errorf("chat_id %q", m.ChatID)
 		}
@@ -168,6 +175,40 @@ func TestMessagesSelectorErrors(t *testing.T) {
 	code, _, errb = runCLI(t, "messages", "pk:999999", "--db-dir", fx.Dir)
 	if code != 6 || strings.Contains(errb, "999999") {
 		t.Errorf("unknown pk: exit %d stderr %q", code, errb)
+	}
+}
+
+// Hostile stored paths (absolute, "..", NUL, a symlink out, a directory, a
+// FIFO) are never "available", file_name is a base name only, and nothing
+// from outside the media root reaches stdout. The FIFO must not block.
+func TestMessagesHostileMediaPaths(t *testing.T) {
+	fx := fixture.Build(t, fixture.Standard())
+	code, out, errb := runCLI(t, "messages", fixture.JIDMallory, "--db-dir", fx.Dir)
+	if code != 0 || errb != "" {
+		t.Fatalf("exit %d stderr %q", code, errb)
+	}
+	env := decodeList[store.Message](t, out)
+	available := 0
+	for _, m := range env.Items {
+		a := m.Attachment
+		if a == nil {
+			continue
+		}
+		if a.Status == "available" {
+			available++
+			if a.FileName == nil || *a.FileName != "dots..ok.jpg" {
+				t.Errorf("message %s available: %+v", m.ID, a)
+			}
+		}
+		if a.FileName != nil && strings.Contains(*a.FileName, "/") {
+			t.Errorf("file_name is not a base name: %q", *a.FileName)
+		}
+	}
+	if available != 1 {
+		t.Errorf("%d available attachments, want only the normal file", available)
+	}
+	if strings.Contains(out, fixture.OutsideSecret) || strings.Contains(out, fx.OutsideDir) {
+		t.Error("stdout carries data from outside the media root")
 	}
 }
 

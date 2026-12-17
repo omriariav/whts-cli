@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -333,4 +334,36 @@ func TestSearchEmbeddedNUL(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSearchBlobValues(t *testing.T) {
+	f := fixture.Build(t, fixture.Spec{Chats: []fixture.Chat{{JID: fixture.JIDAlice, Messages: []fixture.Message{
+		{Text: fixture.Ptr("body NEEDLE")},
+		{Type: fixture.TypeVideo, Media: &fixture.Media{Title: "caption needle"}},
+		{Text: fixture.Ptr(""), Type: fixture.TypeImage, Media: &fixture.Media{Title: "second needle"}},
+		{Text: fixture.Ptr("unrelated")},
+		{Text: fixture.Ptr("invalid\xffbytes")},
+	}}}})
+	db, err := sql.Open("sqlite", fixture.DSN(f.MainPath(), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(t.Context(), `
+		UPDATE ZWAMESSAGE SET ZTEXT = CAST(ZTEXT AS BLOB);
+		UPDATE ZWAMEDIAITEM SET ZTITLE = CAST(ZTITLE AS BLOB)`)
+	if closeErr := db.Close(); err != nil || closeErr != nil {
+		t.Fatalf("fixture: %v %v", err, closeErr)
+	}
+	tempRoot(t)
+	err = With(t.Context(), f.Dir, func(s *Store) error {
+		for q, want := range map[string][]string{"needle": {"3", "2", "1"}, "bytes": {"5"}, "\ufffd": nil} {
+			if got := ids(search(t, s, q, SearchFilter{}, false)); !slices.Equal(got, want) {
+				t.Errorf("%q: got %v, want %v", q, got, want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

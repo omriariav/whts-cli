@@ -95,10 +95,10 @@ func (s *Store) Search(ctx context.Context, query string, f SearchFilter, emit f
 // searchQuery builds the candidate query: the matching keys sorted in a
 // subquery, then joined to the full rows and their chat.
 func (s *Store) searchQuery(ctx context.Context, query string, f SearchFilter) (string, []any, error) {
-	// LIKE stops at an embedded NUL. Pass the full value to the Go
-	// substring check whenever SQLite could miss a match.
+	// LIKE stops at an embedded NUL and can skip BLOBs. Pass these
+	// values to the Go check, including empty BLOBs that yield captions.
 	candidate := func(col string) string {
-		return "(" + col + " LIKE ? ESCAPE '\\' OR instr(" + col + ", char(0)) > 0)"
+		return "(" + col + " LIKE ? ESCAPE '\\' OR typeof(" + col + ") = 'blob' OR instr(" + col + ", char(0)) > 0)"
 	}
 	where := []string{candidate("m.ZTEXT")}
 	pattern := "%" + likeEscape(query) + "%"

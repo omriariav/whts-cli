@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/omriariav/whts-cli/internal/e2e"
@@ -36,16 +37,28 @@ func TestChats(t *testing.T) {
 	spec.Chats = append(spec.Chats, fixture.Chat{JID: "   "})
 	readFixture(t, spec, func(s *Store) {
 		all := chats(t, s, ChatFilter{}, false)
-		if len(all) != len(spec.Chats) || all[0].Kind != "channel" || all[1].ID != "pk:9" || all[2].ID != fixture.JIDLidChat ||
-			all[2].Phone == nil || *all[2].Phone != fixture.PhoneErin {
-			t.Fatalf("chats: %+v", all)
+		if len(all) != len(spec.Chats) {
+			t.Fatal("wrong chat count")
 		}
 		empty := all[len(all)-1]
-		if empty.ID != "pk:11" || empty.Kind != "other" || empty.MessageCount != 0 || empty.LastMessageAt != nil {
-			t.Fatalf("empty: %+v", empty)
+		if empty.ID != "pk:"+strconv.Itoa(len(spec.Chats)) || empty.Kind != "other" || empty.MessageCount != 0 || empty.LastMessageAt != nil {
+			t.Fatal("incorrect empty chat")
 		}
-		for _, c := range all {
+		byKind := map[string][]string{}
+		for i, c := range all {
+			if i > 0 && c.LastMessageAt != nil && (all[i-1].LastMessageAt == nil || c.LastMessageAt.After(*all[i-1].LastMessageAt)) {
+				t.Fatal("chats out of order")
+			}
+			byKind[c.Kind] = append(byKind[c.Kind], c.ID)
 			switch c.ID {
+			case fixture.JIDChannel:
+				if c.Kind != "channel" {
+					t.Fatal("channel kind")
+				}
+			case fixture.JIDLidChat:
+				if !value(c.Phone, fixture.PhoneErin) {
+					t.Fatal("LID phone")
+				}
 			case fixture.JIDNumber:
 				if c.Name != nil || c.Phone == nil {
 					t.Fatal("phone-like name")
@@ -64,11 +77,12 @@ func TestChats(t *testing.T) {
 				t.Fatal("chat id does not round trip")
 			}
 		}
-		if got := chats(t, s, ChatFilter{Kind: "group", Max: 1}, false); len(got) != 1 || got[0].ID != fixture.JIDGroup {
-			t.Fatal("group filter")
-		}
-		if got := chats(t, s, ChatFilter{Kind: "direct", Max: 1}, true); len(got) != 1 || got[0].ID != fixture.JIDLidChat {
-			t.Fatal("direct filter")
+		for _, kind := range []string{"group", "direct", "channel", "broadcast", "other"} {
+			ids := byKind[kind]
+			got := chats(t, s, ChatFilter{Kind: kind, Max: 1}, len(ids) > 1)
+			if len(ids) == 0 || len(got) != 1 || got[0].ID != ids[0] {
+				t.Fatalf("%s filter", kind)
+			}
 		}
 	})
 }
@@ -83,7 +97,7 @@ func TestSelectorPrecedence(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		}
-		for sel, want := range map[string]int64{"pk:4": 4, phone: 8, fixture.PhoneDave + "@s.whatsapp.net": 11} {
+		for sel, want := range map[string]int64{"pk:4": 4, phone: 8, fixture.PhoneDave + "@s.whatsapp.net": int64(len(spec.Chats) - 1)} {
 			c, err := s.resolve(t.Context(), sel)
 			if err != nil || c.pk != want {
 				t.Fatalf("pk %d, %v", c.pk, err)
@@ -99,7 +113,7 @@ func TestSelectorPrecedence(t *testing.T) {
 	spec.Chats = append(spec.Chats, fixture.Chat{JID: phone})
 	readFixture(t, spec, func(s *Store) {
 		c, err := s.resolve(t.Context(), phone)
-		if err != nil || c.pk != 13 {
+		if err != nil || c.pk != int64(len(spec.Chats)) {
 			t.Fatal("exact id must win")
 		}
 	})
@@ -119,9 +133,13 @@ func TestOptionalLID(t *testing.T) {
 		})
 	}
 	spec := fixture.Standard()
-	spec.LIDRows = append(spec.LIDRows, fixture.LIDRow{Phone: fixture.PhoneErin, Identifier: fixture.JIDDaveLID})
+	spec.LIDRows = []fixture.LIDRow{
+		{Phone: fixture.PhoneDave, Identifier: fixture.JIDDaveLID},
+		{Phone: fixture.PhoneErin, Identifier: fixture.JIDDaveLID},
+		{Phone: "junk", Identifier: fixture.JIDLidChat},
+	}
 	readFixture(t, spec, func(s *Store) {
-		if s.phone(fixture.JIDDaveLID) != nil || len(s.phones) != 2 {
+		if s.phone(fixture.JIDDaveLID) != nil || len(s.phones) != 1 {
 			t.Fatal("conflicting or junk mapping")
 		}
 	})

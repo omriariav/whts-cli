@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/omriariav/whts-cli/internal/media"
 )
 
 type messageRow struct {
@@ -67,10 +69,20 @@ func (s *Store) message(chat Chat, jid string, directory names, r messageRow) Me
 	}
 	if r.mediaPK != nil {
 		a := attachment(r, m.Type)
+		a.Status = media.Status(s.dir, a.StoredPath, a.SizeBytes)
 		if m.Text == nil && (a.Kind == "image" || a.Kind == "video" || a.Kind == "gif") {
 			m.Text, a.Title = a.Title, nil
 		}
 		m.Attachment = a
+	}
+	// A deletion stub may carry a sender JID and a stanza identifier.
+	// Neither is user content; preserve the more specific deleted type.
+	if m.Type == "deleted" {
+		m.Text = nil
+		if m.Attachment != nil {
+			m.Attachment.Title = nil
+		}
+		return m
 	}
 	if m.Text != nil && jidOnly(*m.Text) {
 		m.Type = "system"

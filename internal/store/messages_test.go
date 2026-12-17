@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -161,11 +162,9 @@ func TestResidueAndAttachment(t *testing.T) {
 func TestEachOptionalOmission(t *testing.T) {
 	check := func(t *testing.T, spec fixture.Spec) {
 		readFixture(t, spec, func(s *Store) {
-			for _, chat := range spec.Chats {
-				if chat.JID == "" {
-					continue
-				}
-				ms := messages(t, s, chat.JID, MessageFilter{}, false)
+			for i, chat := range spec.Chats {
+				// Includes blank and duplicate JIDs.
+				ms := messages(t, s, "pk:"+strconv.Itoa(i+1), MessageFilter{}, false)
 				if len(ms) != len(chat.Messages) {
 					t.Fatal("lost or duplicated rows")
 				}

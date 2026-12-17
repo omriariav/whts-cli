@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -245,16 +246,43 @@ func TestExportChatCopiesEverythingOnce(t *testing.T) {
 			}
 		}
 	}
-	// Names that differ only by case, or only by Unicode normalisation, are two files
-	// even on a volume that treats them as one name.
+	// What the volume treats as one name decides what may not coexist. Ask it: on a
+	// case-sensitive volume photo.jpg and PHOTO.JPG are two files and the tool is
+	// right to keep both names; on one that folds them, a second copy under the
+	// same folded name would have replaced the first, and byContent above already
+	// proved that no source file was lost.
+	foldCase, foldNorm := probeVolume(t, filepath.Dir(dest))
 	seen := map[string]string{}
 	for name := range files {
-		key := strings.ToLower(composed.Replace(name))
+		key := name
+		if foldNorm {
+			key = composed.Replace(key)
+		}
+		if foldCase {
+			key = strings.ToLower(key)
+		}
 		if other, dup := seen[key]; dup {
-			t.Errorf("%q and %q are the same name on a case- and normalisation-insensitive volume", name, other)
+			t.Errorf("%q and %q are one name on this volume (case folds: %v, normalisation folds: %v)", name, other, foldCase, foldNorm)
 		}
 		seen[key] = name
 	}
+}
+
+// probeVolume reports whether names that differ only in case, and separately only
+// in Unicode normalisation (composed or decomposed accent), refer to one file in dir.
+func probeVolume(t testing.TB, dir string) (foldCase, foldNorm bool) {
+	t.Helper()
+	probe := filepath.Join(dir, "probe-"+strconv.Itoa(os.Getpid()))
+	must(t, os.Mkdir(probe, 0o700))
+	defer func() { _ = os.RemoveAll(probe) }()
+	refers := func(create, look string) bool {
+		must(t, os.WriteFile(filepath.Join(probe, create), []byte("x"), 0o600))
+		_, err := os.Stat(filepath.Join(probe, look))
+		return err == nil
+	}
+	foldCase = refers("probe-a.txt", "PROBE-A.TXT")
+	foldNorm = refers("caf\u00e9.txt", "cafe\u0301.txt")
+	return foldCase, foldNorm
 }
 
 // A second run copies nothing; a changed or foreign file is never replaced.

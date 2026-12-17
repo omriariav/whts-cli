@@ -32,16 +32,6 @@ func decodeList[T any](t *testing.T, out string) listEnvelope[T] {
 	return env
 }
 
-// noLeak fails if stderr carries anything from the fixture's content.
-func noLeak(t *testing.T, fx *fixture.Fixture, stderr string) {
-	t.Helper()
-	for _, s := range []string{fx.Dir, "12125550", "@lid", "@g.us", "Example", "-7a21", "Hikers"} {
-		if strings.Contains(stderr, s) {
-			t.Errorf("stderr leaks %q: %q", s, stderr)
-		}
-	}
-}
-
 func TestChatsJSON(t *testing.T) {
 	fx := fixture.Build(t, fixture.Standard())
 	code, out, errb := runCLI(t, "chats", "--db-dir", fx.Dir)
@@ -111,85 +101,17 @@ func TestChatsText(t *testing.T) {
 	}
 }
 
-func TestMessagesJSON(t *testing.T) {
-	fx := fixture.Build(t, fixture.Standard())
-	code, out, errb := runCLI(t, "messages", fixture.JIDAlice, "--db-dir", fx.Dir)
-	if code != 0 || errb != "" {
-		t.Fatalf("exit %d stderr %q", code, errb)
-	}
-	env := decodeList[store.Message](t, out)
-	if env.Command != "messages" || env.Count == 0 || !env.Complete {
-		t.Fatalf("envelope: %+v", env)
-	}
-	// Oldest first, a null date first of all.
-	if env.Items[0].Time != nil {
-		t.Errorf("null-dated message not first: %+v", env.Items[0])
-	}
-	types := map[string]bool{}
-	for i, m := range env.Items {
-		types[m.Type] = true
-		if m.ChatID != fixture.JIDAlice {
-			t.Errorf("chat_id %q", m.ChatID)
-		}
-		if i > 1 && env.Items[i-1].Time != nil && m.Time != nil && m.Time.Before(*env.Items[i-1].Time) {
-			t.Errorf("order broken at %d", i)
-		}
-	}
-	for _, want := range []string{"text", "image", "deleted", "system", "unknown"} {
-		if !types[want] {
-			t.Errorf("no %s message in %v", want, types)
-		}
+func TestChatsMissingFolder(t *testing.T) {
+	code, out, errb := runCLI(t, "chats", "--db-dir", t.TempDir()+"/absent")
+	if code != 3 || out != "" || !strings.Contains(errb, `"code":"source_missing"`) {
+		t.Errorf("exit %d out %q stderr %q", code, out, errb)
 	}
 }
 
-func TestMessagesMaxKeepsNewest(t *testing.T) {
-	fx := fixture.Build(t, fixture.Standard())
-	_, all, _ := runCLI(t, "messages", fixture.JIDAlice, "--db-dir", fx.Dir)
-	full := decodeList[store.Message](t, all)
-	code, out, _ := runCLI(t, "messages", fixture.JIDAlice, "--max", "2", "--db-dir", fx.Dir)
-	env := decodeList[store.Message](t, out)
-	if code != 0 || env.Count != 2 || !env.Truncated {
-		t.Fatalf("exit %d %+v", code, env)
-	}
-	n := len(full.Items)
-	if env.Items[0].ID != full.Items[n-2].ID || env.Items[1].ID != full.Items[n-1].ID {
-		t.Errorf("--max 2 kept %s,%s; want the newest %s,%s",
-			env.Items[0].ID, env.Items[1].ID, full.Items[n-2].ID, full.Items[n-1].ID)
-	}
-}
-
-func TestMessagesSelectorErrors(t *testing.T) {
-	fx := fixture.Build(t, fixture.Standard())
-	code, out, errb := runCLI(t, "messages", "12125550199@s.whatsapp.net", "--db-dir", fx.Dir)
-	if code != 6 || out != "" || !strings.Contains(errb, `"code":"not_found"`) || strings.Contains(errb, "12125550199") {
-		t.Errorf("not found: exit %d out %q stderr %q", code, out, errb)
-	}
-	noLeak(t, fx, errb)
-	code, _, errb = runCLI(t, "messages", "pk:999999", "--db-dir", fx.Dir)
-	if code != 6 || strings.Contains(errb, "999999") {
-		t.Errorf("unknown pk: exit %d stderr %q", code, errb)
-	}
-}
-
-func TestMessagesTextIsSafe(t *testing.T) {
-	fx := fixture.Build(t, fixture.Standard())
-	code, out, errb := runCLI(t, "--format", "text", "messages", fixture.JIDTexts, "--db-dir", fx.Dir)
-	if code != 0 || errb != "" || out == "" {
-		t.Fatalf("exit %d stderr %q", code, errb)
-	}
-	for _, r := range out {
-		if (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f || (r >= 0x80 && r <= 0x9f) ||
-			r == 0x202d || r == 0x202e || r == 0x2028 || r == 0x2029 {
-			t.Fatalf("unescaped control rune %U in text output:\n%q", r, out)
-		}
-	}
-}
-
-func TestReadCommandsMissingFolder(t *testing.T) {
-	for _, args := range [][]string{{"chats"}, {"messages", fixture.JIDAlice}} {
-		code, out, errb := runCLI(t, append(args, "--db-dir", t.TempDir()+"/absent")...)
-		if code != 3 || out != "" || !strings.Contains(errb, `"code":"source_missing"`) {
-			t.Errorf("%v: exit %d out %q stderr %q", args, code, out, errb)
-		}
+// messages is held until attachment status lands (claude-dev/05-messages).
+func TestMessagesHeld(t *testing.T) {
+	code, _, errb := runCLI(t, "messages", fixture.JIDAlice, "--db-dir", t.TempDir())
+	if code != 7 || !strings.Contains(errb, `"command":"messages"`) {
+		t.Errorf("exit %d stderr %q", code, errb)
 	}
 }

@@ -42,7 +42,10 @@ var commands = []command{
 		details: "<chat> is a chat id from whts chats, the phone JID of a chat stored under\n" +
 			"an @lid id, or pk:<number>.\n\nFlags:\n" + rangeHelp +
 			"  --max N       keep the newest N messages in the range (printed oldest first)",
-		run: runMessages,
+		// Held until attachment status is filled in (claude-dev/05-messages).
+		run: func(ctx context.Context, e *env, o *options, args []string) error {
+			return output.New(output.CodeNotImplemented, "command not implemented yet", output.Name("command", "messages"))
+		},
 	},
 	{
 		name:    "search",

@@ -22,10 +22,6 @@ func runChats(ctx context.Context, e *env, o *options, _ []string) error {
 // first; --max keeps the newest N of the range.
 func runMessages(ctx context.Context, e *env, o *options, args []string) error {
 	f := store.MessageFilter{Since: o.since, Until: o.until, Max: limit(o)}
-	if o.daysSet {
-		since := daysStart(time.Now(), o.days)
-		f.Since = &since
-	}
 	return readList(ctx, e, o, "messages", func(s *store.Store, w *output.Writer) (bool, error) {
 		return s.Messages(ctx, args[0], f, func(m store.Message) error { return w.Item(messageRow(m)) })
 	})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/omriariav/whts-cli/internal/output"
 	"github.com/omriariav/whts-cli/internal/store"
@@ -24,7 +23,7 @@ func runExport(ctx context.Context, e *env, o *options, args []string) error {
 	if o.out == "" {
 		return output.New(output.CodeUsage, "missing --out")
 	}
-	if isMessageID(args[0]) && (o.since != nil || o.until != nil || o.daysSet) {
+	if isMessageID(args[0]) && (o.since != nil || o.until != nil) {
 		return output.New(output.CodeUsage, "--since, --until and --days select a chat's messages, not one message")
 	}
 	home, err := os.UserHomeDir()
@@ -34,10 +33,6 @@ func runExport(ctx context.Context, e *env, o *options, args []string) error {
 	f := store.ExportFilter{Since: o.since, Until: o.until}
 	for _, d := range protectedDirs {
 		f.ProtectedDirs = append(f.ProtectedDirs, filepath.Join(home, d))
-	}
-	if o.daysSet {
-		since := daysStart(time.Now(), o.days)
-		f.Since = &since
 	}
 	return readList(ctx, e, o, "export-media", func(s *store.Store, w *output.Writer) (bool, error) {
 		return false, s.ExportMedia(ctx, args[0], o.out, f, func(r store.ExportResult) error {

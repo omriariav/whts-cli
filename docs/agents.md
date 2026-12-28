@@ -56,7 +56,12 @@ invented.
    ```
 
    `--max N` keeps the newest N messages of the range and prints them oldest first.
-   Prefer `--days` or `--since`/`--until` over reading a whole chat.
+   Prefer `--days` or `--since`/`--until` over reading a whole chat. Dates start at
+   local midnight. `--since` is inclusive and `--until` is exclusive. For March 1
+   alone use `--since 2024-03-01 --until 2024-03-02`. JSON and JSONL times are
+   UTC, so convert them to local time when reporting the day. If `--until` is at
+   or before the start (including one set by `--days`), correct the range before
+   drawing conclusions about the chat.
 
 4. To find something across chats, search instead of reading everything:
 

@@ -7,6 +7,11 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- Date ranges with `--until` at or before the start set by `--since` or `--days`
+  now return `invalid_argument` (exit 2).
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

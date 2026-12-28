@@ -74,8 +74,8 @@ var hints = map[Code]string{
 	CodeSourceMissing:      "is WhatsApp Desktop installed and signed in? use --db-dir to point at another folder",
 	CodeSchemaUnrecognised: "WhatsApp may have changed its database format; run whts doctor and report the missing names",
 	CodeSnapshotUnstable:   "WhatsApp kept writing while the database was copied; retry, or quit WhatsApp first",
-	CodeNotFound:           "run whts chats to list chat ids",
-	CodeAmbiguous:          "more than one chat matched; pass the chat id from whts chats",
+	CodeNotFound:           "run whts chats --name TEXT first to find the exact chat id",
+	CodeAmbiguous:          "run whts chats --name TEXT first and choose the exact chat id",
 	CodeCleanupFailed:      "a private temporary copy of the database may remain; the next whts run removes it",
 }
 

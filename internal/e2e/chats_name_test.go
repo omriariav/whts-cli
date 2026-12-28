@@ -24,6 +24,7 @@ func TestChatsName(t *testing.T) {
 		{"שלום", ""},
 		{"%_.*", "שָׁלוֹם 100%_.*"},
 		{"^.*$", ""},
+		{"555", ""}, // Present in the stored phone-only name, which prints as null.
 		{"12025550193", ""},
 		{"hidden-thread", ""},
 		{"@g.us", ""},

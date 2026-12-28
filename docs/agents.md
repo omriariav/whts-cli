@@ -111,7 +111,7 @@ invented.
 | 3 | No access or no WhatsApp folder: stop and tell the user. Inside a guard such as `whatsapp-guard.sh` this is on purpose: do not ask for Full Disk Access or try to get around it. Otherwise the user may need to grant Full Disk Access or install WhatsApp. |
 | 4 | Database format not recognised: stop, tell the user. |
 | 5 | WhatsApp was writing during the copy: retry once; if it repeats, tell the user. |
-| 6 | Look up the chat with `chats --name` and use its exact `id`. Ask the user to choose if several match. |
+| 6 | The chat or message was missing, or several chats matched. Try `whts chats --name TEXT` first. Ask the user to choose if several match, then use the exact `id`. |
 | 7 | Command not available in this version. |
 | 130 | Interrupted. |
 

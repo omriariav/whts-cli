@@ -7,11 +7,18 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Added
 
 - Use `whts chats --name TEXT` to find a chat by part of its name. List chats
   without the filter only if nothing matches. If several match, ask the user
   which one to use.
+
+### Changed
+
+- When a chat is missing or ambiguous, the error hint now suggests
+  `whts chats --name TEXT` first.
 
 ### Fixed
 
@@ -94,7 +101,8 @@ macOS. Not affiliated with WhatsApp or Meta.
   own and no telemetry.
 - Text output escapes terminal control characters, including bidi overrides.
 
-[Unreleased]: https://github.com/omriariav/whts-cli/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/omriariav/whts-cli/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/omriariav/whts-cli/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/omriariav/whts-cli/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/omriariav/whts-cli/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/omriariav/whts-cli/releases/tag/v0.1.0

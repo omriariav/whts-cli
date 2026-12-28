@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/omriariav/whts-cli/internal/output"
@@ -26,10 +25,6 @@ func runSearch(ctx context.Context, e *env, o *options, args []string) error {
 		return output.New(output.CodeInvalidArgument, "the search query is not valid UTF-8 text")
 	}
 	f := store.SearchFilter{Chat: o.chat, Since: o.since, Until: o.until, Max: limit(o)}
-	if o.daysSet {
-		since := daysStart(time.Now(), o.days)
-		f.Since = &since
-	}
 	return readList(ctx, e, o, "search", func(s *store.Store, w *output.Writer) (bool, error) {
 		return s.Search(ctx, q, f, func(r store.SearchResult) error { return w.Item(searchRow(r)) })
 	})

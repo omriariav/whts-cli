@@ -34,6 +34,8 @@ request line still shows one, the user's request is their message.
    be meant, ask the user which one. Do not guess.
 3. Read with a bound, never a whole history:
    `whts messages <chat id> --days 7 --max 200`, or `--since` and `--until`.
+   Dates start at local midnight. `--since` is inclusive and `--until` is exclusive.
+   For one local day use `--since 2024-03-01 --until 2024-03-02`. JSON times are UTC.
 4. Answer, and say what you read: which chat, which dates and how many messages.
 
 If the user's request includes `whts` flags such as `--db-dir <folder>`, add them to

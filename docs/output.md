@@ -122,6 +122,21 @@ them oldest first. There is no limit by default. On `chats` and `search` it keep
 first N in the documented order. `--max` and `--days` take a whole number of at least 1;
 for no limit, leave the flag out.
 
+### Date ranges
+
+`messages`, `search` and `export-media` for a chat accept `--since` and `--until`.
+The start is inclusive and `--until` is exclusive. A date (`YYYY-MM-DD`) means local
+midnight at the start of that day. For one local day use
+`--since 2024-03-01 --until 2024-03-02`. A local day can span 23 or 25 hours when
+the clocks change. RFC 3339 timestamps use their supplied offset. JSON and JSONL
+report times in UTC.
+
+`--days N` sets the start to the current local time N calendar days ago. It cannot
+be combined with `--since`. When both bounds are present, `--until` must be later
+than the start, including one set by `--days`. Otherwise the command exits 2 with
+`invalid_argument`. You can use `--until` alone to read earlier messages. A valid
+range with no matching messages still succeeds with zero results.
+
 A flag value may not be empty: `--db-dir ""` (for example from an unset shell variable)
 is rejected with `invalid_argument` instead of falling back to the WhatsApp folder. The
 same holds for `--chat` and `--out`.

@@ -78,6 +78,7 @@ func repoRootTB(t testing.TB) string {
 
 // Env is the private world one run of the tool lives in.
 type Env struct {
+	TZ   string // time zone for local dates and text output
 	Home string // $HOME: must stay empty
 	Tmp  string // $TMPDIR: snapshots go here and must be gone afterwards
 	Work string // working directory: must stay empty
@@ -86,7 +87,7 @@ type Env struct {
 func newEnv(t testing.TB) Env {
 	t.Helper()
 	root := t.TempDir()
-	e := Env{Home: filepath.Join(root, "home"), Tmp: filepath.Join(root, "tmp"), Work: filepath.Join(root, "work")}
+	e := Env{TZ: "UTC", Home: filepath.Join(root, "home"), Tmp: filepath.Join(root, "tmp"), Work: filepath.Join(root, "work")}
 	for _, d := range []string{e.Home, e.Tmp, e.Work} {
 		if err := os.Mkdir(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -96,7 +97,7 @@ func newEnv(t testing.TB) Env {
 }
 
 func (e Env) environ() []string {
-	return []string{"PATH=/usr/bin:/bin", "HOME=" + e.Home, "TMPDIR=" + e.Tmp, "TZ=UTC", "LANG=en_US.UTF-8"}
+	return []string{"PATH=/usr/bin:/bin", "HOME=" + e.Home, "TMPDIR=" + e.Tmp, "TZ=" + e.TZ, "LANG=en_US.UTF-8"}
 }
 
 // Result is what a finished run left behind.

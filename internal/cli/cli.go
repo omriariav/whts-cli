@@ -204,8 +204,13 @@ func run(ctx context.Context, o *options, args []string, stdout, stderr io.Write
 	if o.daysSet && o.since != nil {
 		return output.New(output.CodeUsage, "--days and --since cannot be combined")
 	}
-	if o.since != nil && o.until != nil && o.until.Before(*o.since) {
-		return output.New(output.CodeInvalidArgument, "--until is before --since")
+	// Resolve --days once so validation and the store use the same instant.
+	if o.daysSet {
+		since := daysStart(time.Now(), o.days)
+		o.since = &since
+	}
+	if o.since != nil && o.until != nil && !o.until.After(*o.since) {
+		return output.New(output.CodeInvalidArgument, "--until is exclusive and must be later than the start. For one day use --since 2024-03-01 --until 2024-03-02")
 	}
 
 	e := &env{stdout: stdout, stderr: stderr, format: o.format, loc: time.Local}

@@ -6,8 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/omriariav/whts-cli/internal/output"
+	"github.com/omriariav/whts-cli/internal/store"
 )
 
 // newFlagSet returns a FlagSet used only as a registry of flags: parseArgs
@@ -128,6 +130,18 @@ func (v textValue) Set(s string) error {
 		return v.o.reject(output.New(output.CodeInvalidArgument, "flag value must not be empty"))
 	}
 	*v.s = s
+	return nil
+}
+
+func (o *options) setName(text string) error {
+	if !utf8.ValidString(text) {
+		return o.reject(output.New(output.CodeInvalidArgument, "--name must be valid UTF-8"))
+	}
+	key := store.ChatNameKey(text)
+	if strings.TrimSpace(key) == "" {
+		return o.reject(output.New(output.CodeInvalidArgument, "--name needs text beyond whitespace and direction marks"))
+	}
+	o.nameKey = key
 	return nil
 }
 

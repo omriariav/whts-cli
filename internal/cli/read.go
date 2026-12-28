@@ -12,7 +12,7 @@ import (
 
 // runChats lists chats: newest last message first, at most --max.
 func runChats(ctx context.Context, e *env, o *options, _ []string) error {
-	f := store.ChatFilter{Kind: o.kind, Max: limit(o)}
+	f := store.ChatFilter{Kind: o.kind, NameKey: o.nameKey, Max: limit(o)}
 	return readList(ctx, e, o, "chats", func(s *store.Store, w *output.Writer) (bool, error) {
 		return s.Chats(ctx, f, func(c store.Chat) error { return w.Item(chatRow(c)) })
 	})

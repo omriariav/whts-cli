@@ -19,8 +19,11 @@ func nonempty(value string) *string {
 }
 
 func formatting(r rune) bool {
-	return unicode.IsSpace(r) || strings.ContainsRune("+().-", r) ||
-		r == '\u200e' || r == '\u200f' || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069'
+	return unicode.IsSpace(r) || strings.ContainsRune("+().-", r) || directionMark(r)
+}
+
+func directionMark(r rune) bool {
+	return r == '\u200e' || r == '\u200f' || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069'
 }
 
 func realName(value string) *string {

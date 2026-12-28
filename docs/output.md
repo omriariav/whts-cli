@@ -139,7 +139,7 @@ range with no matching messages still succeeds with zero results.
 
 A flag value may not be empty: `--db-dir ""` (for example from an unset shell variable)
 is rejected with `invalid_argument` instead of falling back to the WhatsApp folder. The
-same holds for `--chat` and `--out`.
+same holds for `--chat`, `--name` and `--out`.
 
 ## Records
 
@@ -153,6 +153,26 @@ same holds for `--chat` and `--out`.
 | `kind` | string | `direct`, `group`, `channel`, `broadcast`, `other`. Derived from the JID domain. |
 | `last_message_at` | string or null | Time of the newest dated message. |
 | `message_count` | integer | Message rows in the chat, system rows included. |
+
+#### Finding a chat by name
+
+For a named chat, try `whts chats --name "Book Club"` first. If several chats match,
+ask the user which one they mean. List chats without `--name` only if nothing matches.
+
+- `--name TEXT` matches a literal substring of the printed `name` field. Spaces
+  count and patterns have no special meaning. A null name never matches. The
+  filter never searches phone numbers or ids.
+- Matching ignores case using Unicode simple case folding. It skips direction
+  marks U+200E, U+200F, U+202A–U+202E and U+2066–U+2069 on both sides. The
+  printed name stays unchanged.
+- Accents and Hebrew vowel points are significant. There is no Unicode
+  normalisation. A single `é` matches `É` but differs from `e` plus a combining accent.
+- `--kind` and `--name` both apply before `--max`. The newest matching chats come
+  first. The result is truncated only if another matching chat exists.
+  Zero matches is a successful result.
+- Empty text, invalid UTF-8 or any combination of only whitespace and direction
+  marks gives `invalid_argument` (exit 2). Errors and truncation notices never
+  echo the value.
 
 ### Message (`messages`, `search`)
 

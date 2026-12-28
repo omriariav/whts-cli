@@ -50,8 +50,9 @@ func With(ctx context.Context, dir string, fn func(*Store) error) error {
 }
 
 type ChatFilter struct {
-	Kind string
-	Max  int // zero means unlimited
+	Kind    string
+	NameKey string // ChatNameKey of the requested substring, empty for all names
+	Max     int    // zero means unlimited
 }
 
 type MessageFilter struct {

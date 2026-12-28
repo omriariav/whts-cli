@@ -18,11 +18,14 @@ var commands = []command{
 		usage:   "",
 		flags: func(fs *flag.FlagSet, o *options) {
 			maxFlag(fs, o)
+			fs.Func("name", "", o.setName)
 			fs.Var(kindValue{&o.kind, o}, "kind", "")
 		},
-		details: "Flags:\n" +
+		details: "Try --name first. List chats without it only if nothing matches.\n" +
+			"If several match, ask the user which one to use.\n\nFlags:\n" +
+			"  --name TEXT   literal substring of the chat name, ignoring case and direction marks\n" +
 			"  --kind KIND   only chats of KIND: direct, group, channel, broadcast, other\n" +
-			"  --max N       at most N chats, newest first",
+			"  --max N       at most N matching chats, newest first",
 		run: runChats,
 	},
 	{

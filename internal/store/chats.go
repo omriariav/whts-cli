@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type session struct {
@@ -39,6 +40,23 @@ func (s *Store) chat(c session) Chat {
 	return Chat{ID: id, Name: realName(c.name.String), Phone: s.phone(jid), Kind: chatKind(jid)}
 }
 
+// ChatNameKey removes direction marks and maps each rune to the smallest
+// member of its Unicode simple fold cycle. This includes both Greek sigmas.
+func ChatNameKey(text string) string {
+	return strings.Map(func(r rune) rune {
+		if directionMark(r) {
+			return -1
+		}
+		for {
+			next := unicode.SimpleFold(r)
+			if next <= r {
+				return next
+			}
+			r = next
+		}
+	}, text)
+}
+
 // Chats streams sessions newest first. An extra matching row, not merely
 // reaching Max, establishes truncation.
 func (s *Store) Chats(ctx context.Context, f ChatFilter, emit func(Chat) error) (bool, error) {
@@ -60,6 +78,9 @@ func (s *Store) Chats(ctx context.Context, f ChatFilter, emit func(Chat) error) 
 		}
 		chat := s.chat(c)
 		if f.Kind != "" && chat.Kind != f.Kind {
+			return true, nil
+		}
+		if f.NameKey != "" && (chat.Name == nil || !strings.Contains(ChatNameKey(*chat.Name), f.NameKey)) {
 			return true, nil
 		}
 		if f.Max > 0 && emitted == f.Max {

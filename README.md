@@ -70,13 +70,13 @@ whts doctor --format text
 | Command | What it does |
 |---|---|
 | `whts doctor` | Checks access and the database format, and counts chats and messages. |
-| `whts chats` | Lists chats, newest first. |
+| `whts chats` | Finds chats by name with `--name TEXT` or lists chats, newest first. |
 | `whts messages <chat>` | Prints one chat, oldest message first. |
 | `whts search <query>` | Finds messages by their text, newest first. |
 | `whts export-media <chat or message id> --out DIR` | Copies attachments into a folder you choose. |
 
 ```sh
-whts chats --kind group --max 10 --format text
+whts chats --name "Book Club" --kind group --max 10 --format text
 whts messages 12025550100@s.whatsapp.net --days 7
 whts messages 12025550100@s.whatsapp.net --since 2026-11-01 --until 2026-12-01 --format jsonl
 whts search "dinner" --chat 12025550100@s.whatsapp.net
@@ -86,8 +86,9 @@ whts export-media 12025550100@s.whatsapp.net --days 7 --out ~/Desktop/alex-media
 - `<chat>` is an `id` printed by `whts chats`.
 - Output is JSON by default. `--format jsonl` prints one record per line, and
   `--format text` is for reading.
-- Search ignores case for A–Z only. Hebrew works as typed; accented and other non-Latin
-  letters must match exactly.
+- `chats --name` ignores case and invisible direction marks. Accents and Hebrew vowel points count.
+- `search` ignores case for A–Z only. Hebrew works as typed. Accented and other
+  non-Latin letters must match exactly.
 - `export-media` never overwrites a file. It does not work on drives that cannot
   guarantee that, such as exFAT USB sticks.
 

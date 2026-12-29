@@ -40,14 +40,15 @@ invented.
    never try to get around the block. Exit 4 means WhatsApp changed its format: stop and
    tell the user.
 
-2. Find the chat:
+2. When the user names a chat, look up that name first.
 
    ```sh
-   whts chats --max 30
+   whts chats --name "Book Club"
    ```
 
-   Pick the chat by `name`; use its `id` from then on. If two chats have the same name,
-   ask the user which one. `id` values that start with `pk:` are valid ids.
+   If several chats match, ask the user which one they mean. Do not guess.
+   Only if nothing matches, list recent chats with `whts chats --max 30`.
+   Use the selected chat's `id` from then on. Values starting with `pk:` are valid.
 
 3. Read only what you need, with a bound:
 
@@ -110,7 +111,7 @@ invented.
 | 3 | No access or no WhatsApp folder: stop and tell the user. Inside a guard such as `whatsapp-guard.sh` this is on purpose: do not ask for Full Disk Access or try to get around it. Otherwise the user may need to grant Full Disk Access or install WhatsApp. |
 | 4 | Database format not recognised: stop, tell the user. |
 | 5 | WhatsApp was writing during the copy: retry once; if it repeats, tell the user. |
-| 6 | Chat not found or ambiguous: list chats again and use an exact `id`. |
+| 6 | Look up the chat with `chats --name` and use its exact `id`. Ask the user to choose if several match. |
 | 7 | Command not available in this version. |
 | 130 | Interrupted. |
 

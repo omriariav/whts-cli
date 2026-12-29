@@ -41,6 +41,7 @@ type options struct {
 	since, until    *time.Time
 	chat            string
 	kind            string
+	nameKey         string
 	out             string
 
 	valueErr *output.Error // first bad flag value, see options.reject

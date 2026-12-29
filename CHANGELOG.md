@@ -7,6 +7,12 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Use `whts chats --name TEXT` to find a chat by part of its name. List chats
+  without the filter only if nothing matches. If several match, ask the user
+  which one to use.
+
 ### Fixed
 
 - Date ranges with `--until` at or before the start set by `--since` or `--days`

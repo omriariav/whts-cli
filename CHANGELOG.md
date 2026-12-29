@@ -7,6 +7,11 @@ by `schema_version` (see [docs/output.md](docs/output.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- If the installed CLI lacks `whts chats --name`, the skill now gives the user
+  the command to update to `whts` 0.4.0 or newer and stops.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

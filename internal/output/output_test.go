@@ -311,6 +311,15 @@ func TestNoAccessHint(t *testing.T) {
 	}
 }
 
+func TestChatSelectorHints(t *testing.T) {
+	for _, code := range []Code{CodeNotFound, CodeAmbiguous} {
+		hint := New(code, "private-selector").Hint()
+		if !strings.Contains(hint, "whts chats --name") || strings.Contains(hint, "private-selector") {
+			t.Errorf("%s: expected a name lookup hint without the selector, got %q", code, hint)
+		}
+	}
+}
+
 func TestNotice(t *testing.T) {
 	var b bytes.Buffer
 	WriteNotice(&b, JSONL, Truncated(50))
